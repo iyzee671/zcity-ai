@@ -1,0 +1,417 @@
+# ZCAI — Z-City Artificial Intelligence
+
+**ZCAI** is an experimental AI framework for **Garry's Mod's Z-City gamemode**. It uses managed fake clients to bring AI-controlled players into multiplayer servers, with the long-term goal of making them behave like believable participants rather than simple combat NPCs.
+
+The project is being developed around a modular, game-aware architecture: bots perceive the world, maintain their own memories, form beliefs from evidence, evaluate possible actions, and use a navigation system to move through the map. Gamemode-specific knowledge and behavior are kept separate from the generic AI systems wherever possible.
+
+> **Development status: experimental / work in progress.** The framework, fake-client lifecycle, navigation, perception, memory, and generic knowledge foundations are implemented and have been tested in-game. The evidence intake layer is now in the repository, but still needs in-game validation and integration with live event sources. Homicide behavior is an early implementation; autonomous combat and complete support for the other registered modes are not implemented.
+
+---
+
+## Project goals
+
+- Create believable AI-controlled players for multiplayer Z-City servers using Garry's Mod fake clients.
+- Build a reusable AI framework instead of a collection of unrelated, hard-coded bots.
+- Give every bot its own perception, memory, knowledge, and decision state.
+- Make bots act on information available to them instead of granting them automatic omniscience.
+- Separate generic intelligence systems from Z-City adapters and individual gamemode behavior.
+- Support multiple Z-City modes through dedicated behavior profiles built on shared systems.
+- Develop and test each subsystem incrementally without destabilizing already-working navigation and lifecycle code.
+
+### Scope
+
+ZCAI targets the **Z-City gamemode** and its multiplayer gameplay systems. It is not intended to be a Sandbox NPC pack or a replacement for the stock NextBot system. Bots are managed fake clients, so they participate as player entities and use the framework's server-side lifecycle and input handling.
+
+The Z-City gamemode source is available at [uzelezz123/Z-City](https://github.com/uzelezz123/Z-City).
+
+---
+
+## Current implementation
+
+This table describes the state of the project, not a promise that every feature is production-ready.
+
+| Subsystem | Status | Current scope |
+|---|---|---|
+| Modular bootstrapper | Implemented | Discovers modules, adapters, and behavior modes; resolves module dependencies and initializes them in order. |
+| Generic framework core | Implemented | Shared configuration, standardized bot state, context construction, lifecycle tracking, and context-provider interfaces. |
+| Z-City adapter | Implemented and tested | Connects the generic framework to Z-City round, role, team, relationship, and objective information. |
+| Fake-client management | Implemented and tested | Creates and manages bots, tracks lifecycle events, handles deaths and Z-City ragdoll/fake recovery, and leaves subsequent spawning to the gamemode lifecycle. |
+| Navigation and locomotion | Implemented; foundational system considered stable | A* navmesh routing, waypoint following, hull traces, route smoothing, obstacle detours, stuck detection, repathing, and debug visualization. |
+| Perception | Implemented | Scans nearby entities, classifies them, performs line-of-sight checks, and maintains visible and nearby entity information. |
+| Generic memory | Implemented and tested | Stores per-bot entity observations and generic facts, including timestamps, confidence/source metadata, expiry, and pruning. |
+| Generic knowledge and beliefs | Implemented and tested | Stores claims, supporting and contradicting evidence, confidence values, expiry, and memory snapshots. Its synthetic self-test passed 60/60 checks across four managed bots. |
+| Generic evidence intake | Implemented in the repository; validation in progress | Registers evidence sources, accepts evidence for existing claims, deduplicates events, tracks provenance, and supports expiry and withdrawal. Automatic event-source integrations are not complete. |
+| Utility-based decision system | Early implementation | Registers actions, checks eligibility, evaluates utility, selects actions, and manages action transitions. |
+| Homicide behavior | Early implementation | Social positioning and investigation actions are active. Autonomous combat is disabled. |
+| Homicide-specific knowledge | Implemented as a separate specialized system | Tracks role-related knowledge, suspicion, player information, and carefully verified witnessed attacks and kills. |
+| Combat | Inspection/profile foundation only | Inspects weapons and exposes shared combat information. Autonomous combat execution is disabled. |
+| Other behavior modes | Registration scaffolding | Mode definitions exist, but their complete gameplay intelligence is planned work. |
+
+### Important current limitations
+
+- **No autonomous combat.** Bots do not currently run a complete attack, aim, reload, weapon-selection, or tactical combat loop.
+- **Evidence sources are not fully connected.** The generic evidence API exists, but visual, audio, damage, and interaction producers still need deliberate integrations. Registering a source does not automatically capture events.
+- **Mode registration is not mode completion.** A mode definition being present does not mean bots can fully play that mode.
+- **Knowledge is per bot.** The generic system does not give every bot a shared omniscient view of the server. Homicide-specific knowledge remains separate from generic knowledge.
+- **Homicide is the first behavior target, not a finished game mode implementation.**
+
+---
+
+## Architecture
+
+ZCAI is split into four main layers:
+
+1. **Framework core** — shared state, configuration, lifecycle, context construction, and safe callback handling.
+2. **Generic AI modules** — perception, memory, knowledge, evidence intake, decision-making, locomotion, and combat interfaces.
+3. **Gamemode adapters** — translate game-specific systems into a standardized framework context. The current adapter targets Z-City.
+4. **Behavior modes** — define what a bot should do in a particular mode or variant, using the generic systems rather than reimplementing them.
+
+### High-level information flow
+
+- The **Z-City adapter** supplies game and actor context, such as the active mode, round state, roles, teams, relationships, and available capabilities.
+- **Perception** observes entities and submits visible observations to each bot's **memory**.
+- **Evidence sources** will submit specific events through the generic evidence API. The evidence layer validates and deduplicates those events before passing them to **knowledge**.
+- **Knowledge** maintains claims and confidence based on supporting and contradicting evidence.
+- The framework builds a standardized **context** from the adapter and the bot's own state.
+- The **decision system** evaluates registered actions and selects one according to eligibility and utility.
+- Actions request movement through **locomotion** and, once implemented, will use shared **combat** and interaction interfaces.
+
+The evidence layer is deliberately not allowed to decide what an event means. A producer must explicitly identify the claim an event supports or contradicts. This prevents every sighting, sound, or damage callback from becoming an unrelated belief.
+
+### Repository layout
+
+The addon itself is in the **zcity_ai/** directory at the repository root.
+
+- **zcity_ai/lua/autorun/server/zcity_ai_bootstrap.lua** — server-side bootstrapper and loader.
+- **zcity_ai/lua/autorun/zcity_ai/core.lua** — generic framework core.
+- **zcity_ai/lua/autorun/zcity_ai/adapters/** — gamemode adapters.
+  - **zcity/adapter.lua** — Z-City integration.
+- **zcity_ai/lua/autorun/zcity_ai/modules/** — shared framework and AI modules.
+  - **bot_management.lua** — fake-client lifecycle and bot management.
+  - **combat.lua** — weapon inspection and combat interfaces.
+  - **decision_making.lua** — utility-based action selection.
+  - **evidence.lua** — generic evidence intake and routing.
+  - **framework_diagnostics.lua** — framework and context diagnostics.
+  - **gamemode_awareness.lua** — Z-City mode, round, role, team, relationship, and objective awareness.
+  - **homicide_behavior.lua** — early Homicide actions.
+  - **homicide_knowledge.lua** — specialized Homicide knowledge and witness evaluation.
+  - **knowledge.lua** — generic claims, evidence, and belief confidence.
+  - **locomotion.lua** — navigation and movement.
+  - **memory.lua** — generic per-bot memory.
+  - **mode_runtime.lua** — behavior-mode lifecycle and context integration.
+  - **perception.lua** — entity scanning and visibility.
+- **zcity_ai/lua/autorun/zcity_ai/modes/** — registered behavior-mode definitions.
+
+---
+
+## Installation
+
+ZCAI is intended to run on the **server**.
+
+1. Make sure Garry's Mod and the Z-City gamemode are installed on the server.
+2. Download or clone this repository.
+3. Copy the repository's **zcity_ai/** folder into the server's **garrysmod/addons/** directory.
+4. Confirm the resulting structure includes **garrysmod/addons/zcity_ai/lua/autorun/server/zcity_ai_bootstrap.lua**.
+5. Start or restart the server with Z-City active.
+6. Check the server console for ZCAI bootstrap, module initialization, and adapter-selection messages.
+
+Use a map with a valid navmesh for navigation testing. Locomotion relies on navmesh areas to construct routes; maps without a usable navmesh cannot be expected to support the current navigation system.
+
+### First checks
+
+Run these commands from the server console after the addon has loaded:
+
+- **zcity_ai_framework_status** — module, adapter, behavior-mode, and context-provider status.
+- **zcity_ai_gamemode** — Z-City mode and round awareness diagnostics.
+- **zcity_ai_status** — managed bot and navigation status.
+- **zcity_ai_spawn** — spawn a managed test bot using the bot manager.
+- **zcity_ai_debug** — toggle or inspect navigation debug output, depending on its current command implementation.
+
+Start with a small number of bots while testing. More bots increase the amount of perception, memory, decision, and navigation work performed by the server.
+
+---
+
+## Diagnostic commands
+
+Commands are server-side. Commands that check authorization must be run from the server console or by an authorized administrator.
+
+### Framework and bot management
+
+| Command | Purpose |
+|---|---|
+| zcity_ai_framework_status | Reports bootstrap state, initialized modules, adapters, behavior modes, and context providers. |
+| zcity_ai_context | Prints the standardized context built for managed bots. |
+| zcity_ai_gamemode | Reports detected Z-City mode and round information. |
+| zcity_ai_mode_status | Reports active behavior-mode runtime state. |
+| zcity_ai_spawn | Spawns a managed bot. |
+| zcity_ai_remove | Removes a managed bot. |
+| zcity_ai_status | Reports managed bot status. |
+| zcity_ai_roundgate | Inspects round-aware bot lifecycle gating. |
+| zcity_ai_recover | Inspects or requests fake/ragdoll recovery handling. |
+| zcity_ai_probe | Runs bot-management diagnostics. |
+
+### Navigation
+
+| Command | Purpose |
+|---|---|
+| zcity_ai_debug | Navigation debug visualization and diagnostics. |
+| zcity_ai_repath | Requests navigation repathing. |
+| zcity_ai_speed | Inspects or changes the locomotion speed setting. |
+
+### Perception, memory, knowledge, and evidence
+
+| Command | Purpose |
+|---|---|
+| zcity_ai_memory | Reports per-bot memory state and stored observations/facts. |
+| zcity_ai_knowledge | Reports generic knowledge claims and belief state. |
+| zcity_ai_knowledge_test | Runs the generic knowledge synthetic self-test. |
+| zcity_ai_evidence | Reports evidence intake state and statistics. |
+| zcity_ai_evidence_records | Lists stored evidence records. |
+| zcity_ai_evidence_sources | Lists registered evidence sources and defaults. |
+| zcity_ai_evidence_test | Runs the evidence-layer preflight test. |
+
+### Homicide diagnostics
+
+| Command | Purpose |
+|---|---|
+| zcity_ai_homicide_behavior | Reports Homicide behavior state and action information. |
+| zcity_ai_homicide_knowledge | Reports Homicide-specific knowledge. |
+| zcity_ai_homicide_witness | Reports witness-evaluation settings and statistics. |
+
+Command arguments and behavior may evolve as the framework develops. Check the relevant module source when a command's exact syntax is needed.
+
+---
+
+## Roadmap
+
+The roadmap is organized around making the **generic AI foundation reliable first**, then building complete mode-specific behavior on top of it. Phases may overlap, and priorities may change as in-game testing reveals problems.
+
+Legend: **Complete** means implemented and tested to the current milestone; **In progress** means code exists but needs more integration or validation; **Planned** means not yet implemented.
+
+### Phase 0 — Framework and lifecycle foundation
+
+**Status: Complete**
+
+- [x] Establish a server-side bootstrapper and automatic module discovery.
+- [x] Add dependency-aware module initialization.
+- [x] Add adapter and behavior-mode registries.
+- [x] Create a generic framework core and standardized per-bot state.
+- [x] Add context providers and safe lifecycle callbacks.
+- [x] Implement managed fake-client creation and cleanup.
+- [x] Respect Z-City round and death lifecycle rather than autonomously respawning bots.
+- [x] Handle Z-City fake/ragdoll recovery through the gamemode lifecycle.
+
+### Phase 1 — Navigation and locomotion
+
+**Status: Implemented; foundational system considered stable**
+
+- [x] Build A* navigation over the map navmesh.
+- [x] Discover connected navmesh areas and generate route waypoints.
+- [x] Follow routes using player-sized hull traces.
+- [x] Smooth routes where line of sight allows.
+- [x] Detect and navigate around local obstacles.
+- [x] Persist detour targets and avoid repeatedly selecting the same blocked route.
+- [x] Recalculate routes when progress or obstacle checks require it.
+- [x] Detect stuck states using movement progress.
+- [x] Add emergency recovery and route-resumption logic.
+- [x] Add path and movement diagnostics.
+- [ ] Continue regression testing across different maps, navmeshes, and player counts.
+- [ ] Tune movement for different stances, speeds, and Z-City movement states without regressing the stable pathing foundation.
+
+### Phase 2 — Perception and generic memory
+
+**Status: Implemented and tested**
+
+- [x] Scan nearby entities.
+- [x] Classify players, NPCs, weapons, and other entity categories.
+- [x] Track visible and nearby entities.
+- [x] Perform line-of-sight checks.
+- [x] Record first-seen and last-seen observations.
+- [x] Maintain independent memory for each bot.
+- [x] Store generic facts with source, confidence, and optional expiry.
+- [x] Prune stale observations and invalid references.
+- [x] Preserve compatibility with the early Homicide behavior system.
+- [ ] Expand perception beyond basic entity visibility.
+- [ ] Add more deliberate attention and observation scheduling.
+- [ ] Add sound and event perception through dedicated source integrations.
+
+### Phase 3 — Generic knowledge and beliefs
+
+**Status: Implemented and tested**
+
+- [x] Represent knowledge as claims about subjects and predicates.
+- [x] Attach supporting or contradicting evidence to claims.
+- [x] Calculate confidence from prior belief and weighted evidence.
+- [x] Recalculate beliefs when evidence is added, removed, or expires.
+- [x] Track evidence provenance and optional entity references.
+- [x] Synchronize generic belief snapshots with memory.
+- [x] Add diagnostics and synthetic self-tests.
+- [x] Pass the current in-game knowledge test: 60/60 checks across four managed bots.
+- [ ] Add broader tests for conflicting, repeated, and long-lived evidence.
+- [ ] Define consistent conventions for claim identifiers and categories across source modules.
+
+### Phase 4 — Generic evidence acquisition
+
+**Status: In progress**
+
+- [x] Add a generic evidence source registry.
+- [x] Normalize event IDs, claims, stances, and evidence parameters.
+- [x] Route evidence into the generic knowledge system.
+- [x] Deduplicate repeated source events per bot and claim.
+- [x] Track provenance, source weights, confidence strength, metadata, and expiry.
+- [x] Support evidence withdrawal and capacity pruning.
+- [x] Add evidence diagnostics and a preflight test.
+- [ ] Validate the evidence module in a live server session.
+- [ ] Test a complete accepted-evidence → knowledge-confidence update → withdrawal/expiry cycle.
+- [ ] Confirm capacity pruning and entity-reference cleanup under sustained activity.
+- [ ] Document stable event-ID conventions for every producer.
+
+### Phase 5 — Live evidence sources
+
+**Status: Planned**
+
+Connect real game events to the generic evidence intake layer. Each producer must apply its own validity checks and submit evidence only for claims that the event can reasonably support.
+
+- [ ] **Visual observation:** create event records from meaningful observed changes, not every perception scan.
+- [ ] **Audio perception:** identify sound events, estimate direction/range where possible, and preserve uncertainty.
+- [ ] **Damage events:** distinguish damage attempted from damage actually taken; validate attacker, victim, and observer context.
+- [ ] **Death events:** record what a bot could actually observe and separate direct observation from inference.
+- [ ] **Interactions:** record witnessed weapon changes, item use, doors, pickups, and other relevant interactions.
+- [ ] Add source-specific validation, deduplication, cooldowns, and evidence lifetimes.
+- [ ] Make evidence quality depend on what the observer could perceive: distance, line of sight, view direction, occlusion, and event type.
+- [ ] Keep source integrations generic wherever possible; move gamemode interpretation into adapters or behavior modules.
+
+### Phase 6 — General decision-making and action library
+
+**Status: In progress**
+
+The utility-based decision framework is present, and early Homicide social actions use it. The next step is to grow the reusable action set and make action transitions more robust.
+
+- [x] Register actions with eligibility and utility callbacks.
+- [x] Evaluate action availability against standardized context.
+- [x] Select actions using utility scores.
+- [x] Support action start, update, and stop lifecycles.
+- [x] Support explicit navigation goals from behavior actions.
+- [x] Implement initial Homicide social-positioning and investigation actions.
+- [ ] Build generic idle, explore, follow, move-to, investigate, and regroup actions.
+- [ ] Add generic threat assessment and flee/retreat behavior.
+- [ ] Add context-aware action interruption and recovery.
+- [ ] Reduce oscillation between actions using cooldowns, commitment windows, and transition costs.
+- [ ] Add action diagnostics explaining eligibility, utility, and selection.
+- [ ] Separate strategic goals from short-term movement and tactical actions.
+
+### Phase 7 — Combat intelligence
+
+**Status: Planned; execution intentionally disabled**
+
+Combat should be developed only after the perception, knowledge, decision, and interaction foundations are reliable.
+
+- [x] Inspect active weapons and expose weapon profiles.
+- [x] Track weapon state and weapon changes.
+- [ ] Build target evaluation based on visibility, threat, range, and available knowledge.
+- [ ] Implement weapon selection based on weapon capabilities and situation.
+- [ ] Implement aiming and firing with controlled accuracy and reaction time.
+- [ ] Implement reload and ammunition management.
+- [ ] Add cover seeking, peeking, suppression awareness, and tactical repositioning.
+- [ ] Add melee behavior and weapon-specific handling.
+- [ ] Make combat decisions consistent with each bot's role, knowledge, and current objective.
+- [ ] Test combat separately from full behavior modes before enabling it in live mode logic.
+
+### Phase 8 — Complete Homicide behavior
+
+**Status: In progress; first mode target**
+
+Homicide is the first mode receiving actual behavior integration. Its specialized role and witness knowledge remains separate from the generic knowledge foundation while the two systems mature.
+
+- [x] Detect Homicide mode and track its variants.
+- [x] Build a Z-City adapter context for actor roles, teams, and round state.
+- [x] Maintain per-bot role-specific knowledge and player information.
+- [x] Track suspicion and evidence in the Homicide-specific knowledge system.
+- [x] Verify witnessed attacks and kills using observer activity, range, view direction, and line of sight.
+- [x] Add initial social positioning and investigation behavior.
+- [ ] Complete innocent survival and investigation behavior.
+- [ ] Complete traitor concealment, target selection, and coordination.
+- [ ] Add behavior for special roles such as gunners and police.
+- [ ] Add accomplice awareness and role-appropriate group coordination.
+- [ ] Add weapon and combat decisions once generic combat is ready.
+- [ ] Implement complete behavior for Standard, State of Emergency, Gun Free Zone, and Wild West variants.
+- [ ] Test the full round lifecycle, including role assignment, deaths, spectators, and round transitions.
+
+### Phase 9 — Additional Z-City modes
+
+**Status: Planned**
+
+The repository contains mode definitions for these modes, but they are scaffolding rather than complete gameplay implementations. Reuse the generic systems and implement each mode as its own behavior profile.
+
+- [ ] **Team Deathmatch (TDM):** team recognition, combat coordination, target prioritization, and regrouping.
+- [ ] **Long TDM:** extended engagements, longer-term positioning, and resource management.
+- [ ] **Deathmatch:** free-for-all threat recognition, individual survival, and target selection.
+- [ ] **Gang Wars:** faction recognition, ally coordination, enemy detection, and tactical retreat.
+- [ ] **CO-OP:** objective awareness, threat prioritization, teammate assistance, and scenario progression.
+- [ ] **Riot:** asymmetric police/protester behavior, crowd awareness, and group tactics.
+- [ ] **PathOwOgen:** infection-state awareness, survivor/infected behavior, threat avoidance, and extraction.
+- [ ] Add mode-specific diagnostics and test scenarios for each supported mode.
+
+### Phase 10 — World interaction and situational behavior
+
+**Status: Planned**
+
+- [ ] Interact with doors and other usable world entities.
+- [ ] Pick up, inspect, and use weapons and equipment.
+- [ ] Evaluate health, ammunition, and other resources.
+- [ ] Navigate to and interact with mode objectives.
+- [ ] Use contextual animations and movement states where the gamemode supports them.
+- [ ] Handle blocked interactions, failed use attempts, and interrupted tasks.
+- [ ] Add map-objective and environmental awareness without hard-coding individual maps where avoidable.
+
+### Phase 11 — Multi-bot coordination
+
+**Status: Planned**
+
+- [ ] Add explicit communication and information-sharing rules.
+- [ ] Allow bots to share selected observations or claims when they have a plausible way to communicate them.
+- [ ] Preserve the distinction between personal knowledge and communicated knowledge.
+- [ ] Add group roles, leader/follower behavior, and coordinated movement.
+- [ ] Support coordinated investigation, defense, retreat, and combat.
+- [ ] Prevent shared information from becoming an accidental omniscient server-wide knowledge pool.
+
+### Phase 12 — Testing, performance, and release readiness
+
+**Status: Ongoing / planned**
+
+- [ ] Maintain synthetic tests for memory, knowledge, evidence, and decision subsystems.
+- [ ] Build repeatable in-game test scenarios using managed fake clients.
+- [ ] Test with multiple bots, different maps, and varying navmesh quality.
+- [ ] Profile perception frequency, evidence volume, memory growth, decision evaluation, and navigation cost.
+- [ ] Add configuration documentation and safe defaults for server owners.
+- [ ] Add regression checks for bot lifecycle, round transitions, and locomotion.
+- [ ] Document supported Z-City versions and known limitations.
+- [ ] Establish a versioning and release process once the core behavior is stable.
+
+---
+
+## Development principles
+
+- **Generic first, mode-specific second.** Shared mechanics belong in generic modules. Rules about roles, teams, objectives, and mode events belong in adapters or behavior profiles.
+- **No assumed omniscience.** A bot should act on its own observations, memories, and communicated information.
+- **Evidence is not a conclusion.** Producers report what happened; knowledge evaluates what that means for a claim.
+- **Preserve working systems.** Navigation and lifecycle are foundational. New features should integrate with them rather than casually replacing tested logic.
+- **Incremental in-game validation.** A module loading successfully is not the same as a feature behaving correctly in a live round.
+- **Diagnostics are part of the system.** Every major subsystem should expose enough state to explain what the bot perceived, believed, selected, and attempted.
+
+## Contributing and bug reports
+
+ZCAI is under active development. When reporting a bug, include:
+
+- Garry's Mod and Z-City versions or commits, if known.
+- Map name and whether it has a valid navmesh.
+- Number of managed bots.
+- The relevant ZCAI console command output.
+- Server-console errors and a short reproduction sequence.
+- Whether the issue occurs consistently or only in a particular mode or round state.
+
+Changes to generic modules should avoid embedding assumptions about a specific Z-City mode. Behavior changes should be tested against the existing bot lifecycle and locomotion systems.
+
+## License
+
+There is currently no **LICENSE** file in this repository. Until a license is added, do not assume that the code is available for redistribution, modification, or reuse under an open-source license.
