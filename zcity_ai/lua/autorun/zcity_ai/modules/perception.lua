@@ -1,16 +1,18 @@
+
 --[[
     ZCAI - Perception
-    Version: 1.0.0
+    Version: 1.1.0
 
     Responsibilities:
       - Scan nearby entities
       - Classify players, NPCs, weapons and other entities
       - Perform line-of-sight checks
       - Maintain visible entity lists
-      - Remember previously observed entities
-      - Expire old observations
+      - Submit observations to generic memory
       - Expose per-bot perception information
       - Query relationships through the framework interface
+
+    Memory storage is owned by memory.lua.
 
     This module is gamemode-agnostic.
 
@@ -25,12 +27,24 @@ ZCAI.RegisterModule("perception", {
 
     Dependencies = {
         "bot_management",
-        "locomotion"
+        "locomotion",
+        "memory"
     },
 
     Initialize = function(self, framework)
 
         local CONFIG = framework.Config
+
+        local Memory = framework.Memory
+
+        if not istable(Memory) then
+
+            framework.Log(
+                "[PERCEPTION] Generic memory module unavailable."
+            )
+
+            return false
+        end
 
         framework.Perception = {}
 
@@ -51,6 +65,9 @@ ZCAI.RegisterModule("perception", {
                 NearbyEntities = {},
 
                 VisibleEntities = {},
+
+                -- Compatibility alias.
+                -- API.EnsureState links this to state.memory.Entities.
 
                 RememberedEntities = {},
 
@@ -77,6 +94,26 @@ ZCAI.RegisterModule("perception", {
                 state.perception =
                     API.CreateState()
             end
+
+            --------------------------------------------------
+            -- LINK GENERIC MEMORY
+            --------------------------------------------------
+
+            local memory =
+                Memory.EnsureState(
+                    bot,
+                    state
+                )
+
+            if not memory then
+                return nil
+            end
+
+            -- Existing modules can continue accessing
+            -- perception.RememberedEntities.
+
+            state.perception.RememberedEntities =
+                memory.Entities
 
             return state.perception
         end
@@ -295,92 +332,6 @@ ZCAI.RegisterModule("perception", {
         end
 
         --------------------------------------------------
-        -- UPDATE REMEMBERED ENTITY
-        --------------------------------------------------
-
-        local function UpdateMemory(
-            perception,
-            entity,
-            record,
-            now
-        )
-            local previous =
-                perception.RememberedEntities[entity]
-
-            if previous then
-
-                previous.Position =
-                    record.Position
-
-                previous.Distance =
-                    record.Distance
-
-                previous.Class =
-                    record.Class
-
-                previous.Type =
-                    record.Type
-
-                previous.LastSeen =
-                    now
-
-                previous.Relationship =
-                    record.Relationship
-
-                previous.IsPlayer =
-                    record.IsPlayer
-
-                previous.IsNPC =
-                    record.IsNPC
-
-                previous.IsWeapon =
-                    record.IsWeapon
-
-            else
-
-                local memory =
-                    table.Copy(record)
-
-                memory.LastSeen = now
-
-                memory.FirstSeen = now
-
-                perception.RememberedEntities[entity] =
-                    memory
-            end
-        end
-
-        --------------------------------------------------
-        -- PRUNE MEMORY
-        --------------------------------------------------
-
-        local function PruneMemory(perception, now)
-
-            local memoryDuration =
-                tonumber(CONFIG.PerceptionMemoryDuration) or 15
-
-            for entity, memory in pairs(
-                perception.RememberedEntities
-            ) do
-
-                if not IsValid(entity) then
-
-                    perception.RememberedEntities[entity] = nil
-
-                    continue
-                end
-
-                local lastSeen =
-                    memory.LastSeen or 0
-
-                if now - lastSeen > memoryDuration then
-
-                    perception.RememberedEntities[entity] = nil
-                end
-            end
-        end
-
-        --------------------------------------------------
         -- CLEAR SCAN RESULTS
         --------------------------------------------------
 
@@ -535,11 +486,15 @@ ZCAI.RegisterModule("perception", {
                         #perception.VisibleEntities + 1
                     ] = record
 
-                    UpdateMemory(
-                        perception,
+                    --------------------------------------------------
+                    -- GENERIC MEMORY
+                    --------------------------------------------------
+
+                    Memory.RecordObservation(
+                        bot,
+                        state,
                         entity,
-                        record,
-                        now
+                        record
                     )
                 end
             end
@@ -577,10 +532,16 @@ ZCAI.RegisterModule("perception", {
             -- MEMORY CLEANUP
             --------------------------------------------------
 
-            PruneMemory(
-                perception,
+            Memory.PruneEntityMemory(
+                bot,
+                state,
                 now
             )
+
+            -- Keep the compatibility reference synchronized.
+
+            perception.RememberedEntities =
+                state.memory.Entities
 
             --------------------------------------------------
             -- UPDATE STATISTICS
@@ -685,14 +646,13 @@ ZCAI.RegisterModule("perception", {
                 return nil
             end
 
-            local perception =
-                API.GetState(bot)
+            -- The generic memory module is now the owner
+            -- of remembered entity records.
 
-            if not perception then
-                return nil
-            end
-
-            return perception.RememberedEntities[entity]
+            return Memory.GetEntityMemory(
+                bot,
+                entity
+            )
         end
 
         --------------------------------------------------
@@ -715,6 +675,11 @@ ZCAI.RegisterModule("perception", {
 
             state.perception =
                 API.CreateState()
+
+            API.EnsureState(
+                bot,
+                state
+            )
         end
 
         --------------------------------------------------
@@ -725,6 +690,11 @@ ZCAI.RegisterModule("perception", {
 
             state.perception =
                 API.CreateState()
+
+            API.EnsureState(
+                bot,
+                state
+            )
         end
 
         --------------------------------------------------
@@ -822,6 +792,14 @@ ZCAI.RegisterModule("perception", {
             )
 
             output(
+                "Shared memory linked: " ..
+                tostring(
+                    state.memory and
+                    perception.RememberedEntities == state.memory.Entities
+                )
+            )
+
+            output(
                 "Scan count: " ..
                 tostring(perception.ScanCount)
             )
@@ -852,6 +830,10 @@ ZCAI.RegisterModule("perception", {
 
         framework.Log(
             "[PERCEPTION] Relationship queries use the adapter interface."
+        )
+
+        framework.Log(
+            "[PERCEPTION] Entity observations use generic memory."
         )
 
         return true
