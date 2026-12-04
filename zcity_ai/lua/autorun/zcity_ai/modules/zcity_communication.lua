@@ -1,6 +1,6 @@
 --[[
     ZCAI - Z-City Social Communication Bridge
-    Version: 1.0.0
+    Version: 1.1.0
 
     Server-side bridge from generic ZCAI social intent to Z-City's
     native phrase and gesture systems.
@@ -40,7 +40,9 @@ ZCAI.RegisterModule("zcity_communication", {
             PhrasesAttempted = 0,
             PhrasesPlayed = 0,
             Rejected = 0,
-            Failures = 0
+            Failures = 0,
+            FollowUpsAttempted = 0,
+            FollowUpsPlayed = 0
         }
 
         framework.ZCityCommunication = API
@@ -570,6 +572,9 @@ ZCAI.RegisterModule("zcity_communication", {
                 status.Statistics.PhrasesPlayed)
             framework.Log("Rejected: " .. status.Statistics.Rejected ..
                 " | failures: " .. status.Statistics.Failures)
+            framework.Log("Social follow-ups attempted/played: " ..
+                tostring(status.Statistics.FollowUpsAttempted or 0) .. "/" ..
+                tostring(status.Statistics.FollowUpsPlayed or 0))
         end)
 
         framework.Log("[COMMUNICATION] Z-City phrase and gesture bridge initialized.")
