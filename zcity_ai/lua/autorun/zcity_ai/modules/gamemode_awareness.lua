@@ -1308,6 +1308,17 @@ ZCAI.RegisterModule("gamemode_awareness", {
 
                 Log("========== GAMEMODE STATUS ==========")
 
+                local activeGamemode = "unknown"
+                if istable(engine) and isfunction(engine.ActiveGamemode) then
+                    local success, result = pcall(engine.ActiveGamemode)
+                    if success then
+                        activeGamemode = tostring(result)
+                    end
+                end
+
+                Log("Engine gamemode: " .. activeGamemode)
+                Log("Sandbox environment: " .. tostring(info.IsSandboxEnvironment == true))
+                Log("Sandbox default enabled: " .. tostring(CONFIG.SandboxDefaultEnabled ~= false))
                 Log("Round state: " .. tostring(info.RoundState))
 
                 Log("Round phase: " .. tostring(info.RoundPhase))
