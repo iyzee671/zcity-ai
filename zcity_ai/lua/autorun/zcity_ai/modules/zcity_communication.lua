@@ -32,7 +32,7 @@ ZCAI.RegisterModule("zcity_communication", {
 
         local API = {}
 
-        API.Version = "1.0.0"
+        API.Version = "1.1.0"
 
         API.Statistics = {
             GesturesAttempted = 0,
@@ -230,21 +230,23 @@ ZCAI.RegisterModule("zcity_communication", {
             return true, soundPath
         end
 
+        local function GetPhraseGender(bot)
+            if isfunction(ThatPlyIsFemale) then
+                local success, female = pcall(ThatPlyIsFemale, bot)
+                if success and female == true then
+                    return 2
+                end
+            end
+
+            return 1
+        end
+
         local function BuildDefaultGreeting(bot)
             if not istable(phrases) then
                 return nil, "phrase_tables_unavailable"
             end
 
-            local gender = 1
-
-            if isfunction(ThatPlyIsFemale) then
-                local success, female = pcall(ThatPlyIsFemale, bot)
-                if success and female == true then
-                    gender = 2
-                end
-            end
-
-            local phraseSet = phrases[gender]
+            local phraseSet = phrases[GetPhraseGender(bot)]
             if not istable(phraseSet) then
                 return nil, "gender_phrase_set_unavailable"
             end
@@ -266,11 +268,52 @@ ZCAI.RegisterModule("zcity_communication", {
             return nil, "greeting_phrase_not_found"
         end
 
+        -- Mirrors the normal random selection performed by Z-City's
+        -- client-side hg_phrase command, but plays the selected line on the
+        -- server for a fakeclient. Player:ConCommand cannot send the
+        -- client-side hg_phrase network request for a managed bot.
+        local function BuildDefaultRandomPhrase(bot)
+            if not istable(phrases) then
+                return nil, "phrase_tables_unavailable"
+            end
+
+            local phraseSet = phrases[GetPhraseGender(bot)]
+            if not istable(phraseSet) or #phraseSet == 0 then
+                return nil, "gender_phrase_set_unavailable"
+            end
+
+            local organism = bot.organism
+            local brainImpaired = istable(organism) and
+                tonumber(organism.brain) and organism.brain > 0.1
+
+            local phraseIndex = math.random(#phraseSet)
+            if brainImpaired and #phraseSet >= 5 then
+                phraseIndex = 5
+            end
+
+            local entry = phraseSet[phraseIndex]
+            if not istable(entry) or not isstring(entry[1]) then
+                return nil, "random_phrase_entry_unavailable"
+            end
+
+            local minimum = math.max(tonumber(entry[3]) or 1, 1)
+            local maximum = math.max(tonumber(entry[4]) or minimum, minimum)
+            local variant = math.random(minimum, maximum)
+
+            if brainImpaired then
+                variant = math.Clamp(math.random(1, 2), minimum, maximum)
+            end
+
+            local prefix = variant < 10 and "0" or ""
+            return entry[1] .. prefix .. variant .. (entry[2] or ".wav")
+        end
+
         function API.GetCapabilities()
             return {
                 StandardGestures = true,
-                CustomZManipGestures = true,
+                CustomZManipGestures = istable(hg) and isfunction(hg.RunZManipAnim),
                 DefaultPhrasePlayback = istable(phrases),
+                RandomPhrasePlayback = istable(phrases),
                 ContextPhrasePlayback = istable(contextPhrases)
             }
         end
@@ -307,6 +350,10 @@ ZCAI.RegisterModule("zcity_communication", {
                     return false, "zmanip_animation_api_unavailable"
                 end
 
+                -- This is the server-side operation performed by
+                -- hg_hand_gesture for the same gesture token. We call the
+                -- underlying dispatcher directly instead of asking the
+                -- fakeclient to execute a console command.
                 local success, err = pcall(
                     hg.RunZManipAnim,
                     bot,
@@ -378,7 +425,7 @@ ZCAI.RegisterModule("zcity_communication", {
             end
 
             phraseKind = isstring(phraseKind) and string.lower(phraseKind) or "greeting"
-            if phraseKind ~= "greeting" then
+            if phraseKind ~= "greeting" and phraseKind ~= "random" then
                 return false, "unsupported_phrase_kind"
             end
 
@@ -403,7 +450,12 @@ ZCAI.RegisterModule("zcity_communication", {
 
             if not soundPath then
                 local reasonText
-                soundPath, reasonText = BuildDefaultGreeting(bot)
+
+                if phraseKind == "greeting" then
+                    soundPath, reasonText = BuildDefaultGreeting(bot)
+                else
+                    soundPath, reasonText = BuildDefaultRandomPhrase(bot)
+                end
 
                 if not soundPath then
                     API.Statistics.Failures = API.Statistics.Failures + 1
@@ -465,6 +517,31 @@ ZCAI.RegisterModule("zcity_communication", {
             }
         end
 
+        -- A short, one-shot conversational continuation after the initial
+        -- wave/"hi". The phrase uses the same random phrase bank as
+        -- hg_phrase; the gesture uses the hg_hand_gesture thumb_up token.
+        function API.SocialFollowUp(bot)
+            API.Statistics.FollowUpsAttempted =
+                (API.Statistics.FollowUpsAttempted or 0) + 1
+
+            local phraseSuccess, phraseResult = API.Speak(bot, "random")
+            local gestureSuccess, gestureResult = API.PerformGesture(bot, "thumb_up")
+
+            local played = phraseSuccess == true or gestureSuccess == true
+            if played then
+                API.Statistics.FollowUpsPlayed =
+                    (API.Statistics.FollowUpsPlayed or 0) + 1
+            end
+
+            return {
+                PhrasePlayed = phraseSuccess == true,
+                PhraseResult = phraseResult,
+                GesturePlayed = gestureSuccess == true,
+                GestureResult = gestureResult,
+                AnyPlayed = played
+            }
+        end
+
         function API.GetStatus()
             return {
                 Version = API.Version,
@@ -483,6 +560,8 @@ ZCAI.RegisterModule("zcity_communication", {
             framework.Log("Standard gestures: " .. tostring(status.Capabilities.StandardGestures))
             framework.Log("Custom Z-Manip gestures: " .. tostring(status.Capabilities.CustomZManipGestures))
             framework.Log("Default phrase playback: " .. tostring(status.Capabilities.DefaultPhrasePlayback))
+            framework.Log("Random hg_phrase-style playback: " .. tostring(status.Capabilities.RandomPhrasePlayback))
+            framework.Log("Context phrase playback: " .. tostring(status.Capabilities.ContextPhrasePlayback))
             framework.Log("Gestures attempted/played: " ..
                 status.Statistics.GesturesAttempted .. "/" ..
                 status.Statistics.GesturesPlayed)
