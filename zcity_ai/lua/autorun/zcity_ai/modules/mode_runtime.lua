@@ -144,8 +144,15 @@ ZCAI.RegisterModule("mode_runtime", {
             context.BehaviorState =
                 state and (
                     state.behavior or
+                    state.sandbox or
                     state.homicideBehavior
                 ) or nil
+
+            context.SandboxState =
+                state and state.sandbox or nil
+
+            context.SocialRelationships =
+                framework.SocialRelationships
 
             -- Compatibility aliases for existing mode code.
 
