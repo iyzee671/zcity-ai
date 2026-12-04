@@ -98,7 +98,7 @@ ZCAI.RegisterModule("sandbox_cognition", {
             local now = CurTime()
 
             return {
-                Schema = 1,
+                Schema = 2,
                 CreatedAt = now,
 
                 Needs = {
@@ -148,7 +148,7 @@ ZCAI.RegisterModule("sandbox_cognition", {
             end
 
             if not istable(state.sandboxCognition) or
-                state.sandboxCognition.Schema ~= 1 then
+                state.sandboxCognition.Schema ~= 2 then
                 state.sandboxCognition = API.CreateState()
             end
 
