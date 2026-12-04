@@ -769,8 +769,52 @@ ZCAI.RegisterModule("audio_perception", {
 
             local filter = { bot }
 
+            local filterSet = {
+                [bot] = true
+            }
+
+            local function AddFilterEntity(entity)
+
+                if not IsValid(entity) or filterSet[entity] then
+                    return
+                end
+
+                filterSet[entity] = true
+
+                filter[#filter + 1] = entity
+            end
+
+            AddFilterEntity(sourceEntity)
+
+            -- A weapon is often the sound emitter while its owner
+            -- supplies the actual position. Do not let the owner
+            -- become a false obstruction at the sound origin.
+
             if IsValid(sourceEntity) then
-                filter[#filter + 1] = sourceEntity
+
+                if isfunction(sourceEntity.GetOwner) then
+
+                    local success, owner = pcall(
+                        sourceEntity.GetOwner,
+                        sourceEntity
+                    )
+
+                    if success then
+                        AddFilterEntity(owner)
+                    end
+                end
+
+                if isfunction(sourceEntity.GetParent) then
+
+                    local success, parent = pcall(
+                        sourceEntity.GetParent,
+                        sourceEntity
+                    )
+
+                    if success then
+                        AddFilterEntity(parent)
+                    end
+                end
             end
 
             local success, trace = pcall(function()
@@ -1759,7 +1803,7 @@ ZCAI.RegisterModule("audio_perception", {
             if not status then
 
                 output(
-                    "[AUDIO] No state for invalid or unmanaged bot."
+                    "No state for invalid or unmanaged bot."
                 )
 
                 return false
@@ -1769,18 +1813,18 @@ ZCAI.RegisterModule("audio_perception", {
                 status.Statistics
 
             output(
-                "[AUDIO] Bot: " .. bot:Nick()
+                "Bot: " .. bot:Nick()
             )
 
             output(
-                "[AUDIO] Queue cursor: " ..
+                "Queue cursor: " ..
                 tostring(status.LastEventID) ..
                 " | queue length: " ..
                 tostring(status.QueueLength)
             )
 
             output(
-                "[AUDIO] Processed: " ..
+                "Processed: " ..
                 tostring(stats.EventsProcessed) ..
                 " | heard: " ..
                 tostring(stats.EventsHeard) ..
@@ -1789,7 +1833,7 @@ ZCAI.RegisterModule("audio_perception", {
             )
 
             output(
-                "[AUDIO] Out of range: " ..
+                "Out of range: " ..
                 tostring(stats.RejectedOutOfRange) ..
                 " | rejected by obstruction: " ..
                 tostring(stats.RejectedByOcclusion) ..
@@ -1798,28 +1842,28 @@ ZCAI.RegisterModule("audio_perception", {
             )
 
             output(
-                "[AUDIO] Self sounds: " ..
+                "Self sounds: " ..
                 tostring(stats.IgnoredSelfSounds) ..
                 " | duplicates: " ..
                 tostring(stats.DuplicateEvents)
             )
 
             output(
-                "[AUDIO] Queue overflows: " ..
+                "Queue overflows: " ..
                 tostring(stats.QueueOverflows) ..
                 " | expired before processing: " ..
                 tostring(stats.ExpiredQueueEvents)
             )
 
             output(
-                "[AUDIO] Submission failures: " ..
+                "Submission failures: " ..
                 tostring(stats.SubmissionFailures) ..
                 " | memory write failures: " ..
                 tostring(stats.MemoryWriteFailures)
             )
 
             output(
-                "[AUDIO] Last: " ..
+                "Last: " ..
                 tostring(stats.LastCategory) ..
                 " | " ..
                 tostring(stats.LastSoundName) ..
@@ -1831,7 +1875,14 @@ ZCAI.RegisterModule("audio_perception", {
                         tonumber(stats.LastDistance) or 0
                     )
                 ) ..
-                " units"
+                " units | estimated range: " ..
+                tostring(
+                    math.floor(
+                        tonumber(stats.LastEstimatedRange) or 0
+                    )
+                ) ..
+                " units | occluded: " ..
+                tostring(stats.OccludedEvents > 0)
             )
 
             return true
@@ -1939,15 +1990,20 @@ ZCAI.RegisterModule("audio_perception", {
             local now =
                 CurTime()
 
+            local testSoundName =
+                "weapons/test/test_fire_" ..
+                tostring(serial) ..
+                ".wav"
+
             local event = {
 
                 ID = eventID,
 
                 CapturedAt = now,
 
-                SoundName = "weapons/test/test_fire.wav",
+                SoundName = testSoundName,
 
-                OriginalSoundName = "weapons/test/test_fire.wav",
+                OriginalSoundName = testSoundName,
 
                 Category = "weapon",
 
@@ -1959,10 +2015,33 @@ ZCAI.RegisterModule("audio_perception", {
 
                 SourceIndex = 0,
 
-                SoundLevel = 100,
+                SoundLevel =
+                    Clamp(
+                        CONFIG.AudioPerceptionReferenceSoundLevel,
+                        1,
+                        180
+                    ),
 
                 Volume = 1
             }
+
+            -- Self-tests must not pollute live status counters,
+            -- recent observations, or the real event dedupe cache.
+
+            local previousStatistics =
+                table.Copy(audio.Statistics)
+
+            local previousRecentCount =
+                #audio.RecentEvents
+
+            local testDedupeKey =
+                BuildSpatialDedupeKey(event)
+
+            local previousSeenTimestamp =
+                audio.SeenEventIDs[eventID]
+
+            local previousDedupeTimestamp =
+                audio.DedupeEvents[testDedupeKey]
 
             local estimatedRange =
                 API.EstimateAudibleRange(
@@ -2095,9 +2174,9 @@ ZCAI.RegisterModule("audio_perception", {
 
                         SourceEntity = bot,
 
-                        SoundLevel = 100,
+                        SoundLevel = event.SoundLevel,
 
-                        Volume = 1
+                        Volume = event.Volume
                     },
                     {
                         SkipOcclusion = true
@@ -2173,6 +2252,50 @@ ZCAI.RegisterModule("audio_perception", {
                 "Evidence: " .. tostring(evidenceRemoved) ..
                 ", claim: " .. tostring(claimRemoved) ..
                 ", fact: " .. tostring(factRemoved)
+            )
+
+            --------------------------------------------------
+            -- RESTORE DIAGNOSTIC / DEDUPE STATE
+            --------------------------------------------------
+
+            audio.SeenEventIDs[eventID] =
+                previousSeenTimestamp
+
+            audio.DedupeEvents[testDedupeKey] =
+                previousDedupeTimestamp
+
+            for index = #audio.RecentEvents, 1, -1 do
+
+                local recent =
+                    audio.RecentEvents[index]
+
+                if istable(recent) and
+                    recent.EventID == eventID then
+
+                    table.remove(
+                        audio.RecentEvents,
+                        index
+                    )
+                end
+            end
+
+            audio.Statistics =
+                previousStatistics
+
+            local diagnosticsClean =
+                #audio.RecentEvents == previousRecentCount and
+                audio.SeenEventIDs[eventID] == previousSeenTimestamp and
+                audio.DedupeEvents[testDedupeKey] == previousDedupeTimestamp and
+                audio.Statistics.EventsProcessed == previousStatistics.EventsProcessed and
+                audio.Statistics.EventsHeard == previousStatistics.EventsHeard and
+                audio.Statistics.EvidenceAccepted == previousStatistics.EvidenceAccepted
+
+            Check(
+                "Synthetic test does not pollute live diagnostics",
+                diagnosticsClean,
+                diagnosticsClean and
+                    "Counters, recent events, and deduplication state restored." or
+                    "One or more live diagnostic fields changed."
             )
 
             return result
