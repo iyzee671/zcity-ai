@@ -1,21 +1,18 @@
 --[[
     ZCAI - Sandbox Behavior Profile
-    Version: 1.0.0
+    Version: 1.1.0
 
     Z-City / stock Garry's Mod Sandbox baseline.
 
     Design:
-      - This is the default behavior profile when stock Sandbox is active
-        and no Z-City round mode is selected.
+      - Stock Sandbox is the default open-ended behavior profile.
       - Bots begin socially neutral.
-      - Dispositions are private to each bot and managed by the
-        social_relationships module.
-      - Sandbox does not assign automatic teams or hostile targets.
-      - Homicide and other round-based profiles remain separate.
-
-    The profile currently establishes lifecycle and social defaults.
-    Autonomous social interaction, friendship development, teams,
-    and goal-oriented behavior are subsequent implementation stages.
+      - Individual dispositions and cognitive state are private per bot.
+      - The generic decision system runs the Sandbox cognitive actions.
+      - The Sandbox profile supplies mode lifecycle and Think context.
+      - Z-City round-based modes remain separate behavior profiles.
+      - Autonomous combat, automatic hostility and automatic team
+        assignment remain disabled.
 ]]
 
 if not SERVER then return end
@@ -25,7 +22,7 @@ ZCAI.RegisterMode("sandbox", {
     DisplayName = "Sandbox",
 
     Description =
-        "Open-ended Sandbox behavior with neutral social defaults.",
+        "Open-ended Sandbox behavior with neutral social defaults and autonomous social goals.",
 
     Priority = 5,
 
@@ -41,7 +38,8 @@ ZCAI.RegisterMode("sandbox", {
 
         framework.Log("[SANDBOX] Behavior profile initialized.")
         framework.Log("[SANDBOX] Default disposition: neutral.")
-        framework.Log("[SANDBOX] Autonomous combat and team assignment remain disabled.")
+        framework.Log("[SANDBOX] Social goal generation: enabled.")
+        framework.Log("[SANDBOX] Autonomous combat and automatic teams remain disabled.")
 
         return true
     end,
@@ -97,7 +95,11 @@ ZCAI.RegisterMode("sandbox", {
             CreatedAt = CurTime(),
             SpawnCount = 0,
             LastSpawnedAt = nil,
-            Alive = bot:Alive()
+            Alive = bot:Alive(),
+            BotThinkCount = 0,
+            LastThinkAt = nil,
+            ActiveIntent = nil,
+            ActiveTarget = nil
         }
 
         local social = ZCAI.SocialRelationships
@@ -132,6 +134,24 @@ ZCAI.RegisterMode("sandbox", {
     end,
 
     --------------------------------------------------
+    -- BOT THINK
+    --------------------------------------------------
+
+    OnBotThink = function(self, context, bot, state)
+
+        local sandbox = self:EnsureBotState(bot, state)
+        if not sandbox then return end
+
+        sandbox.BotThinkCount = (sandbox.BotThinkCount or 0) + 1
+        sandbox.LastThinkAt = CurTime()
+
+        local cognition = ZCAI.SandboxCognition
+        if istable(cognition) and isfunction(cognition.OnModeThink) then
+            cognition.OnModeThink(bot, state, context)
+        end
+    end,
+
+    --------------------------------------------------
     -- BOT DEATH
     --------------------------------------------------
 
@@ -142,6 +162,8 @@ ZCAI.RegisterMode("sandbox", {
 
         sandbox.Alive = false
         sandbox.LastDeathAt = CurTime()
+        sandbox.ActiveIntent = nil
+        sandbox.ActiveTarget = nil
     end,
 
     --------------------------------------------------
