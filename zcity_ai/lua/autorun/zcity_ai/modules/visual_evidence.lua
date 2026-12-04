@@ -581,16 +581,16 @@ ZCAI.RegisterModule("visual_evidence", {
                 return false, "missing_event_identifiers"
             end
 
-            contact.LastAttemptAt =
-                contact.LastAttemptAt or 0
+            local lastAttemptAt =
+                tonumber(contact.LastAttemptAt)
 
             local retryInterval = math.max(
                 tonumber(CONFIG.VisualEvidenceRetryInterval) or 1,
                 0.1
             )
 
-            if contact.LastAttemptAt and
-                now - contact.LastAttemptAt < retryInterval then
+            if lastAttemptAt and
+                now - lastAttemptAt < retryInterval then
 
                 return false, "retry_cooldown"
             end
@@ -607,8 +607,7 @@ ZCAI.RegisterModule("visual_evidence", {
                     entity,
                     observation,
                     contact,
-                    now,
-                    validationResult
+                    now
                 )
 
             if not claimSuccess then
@@ -911,7 +910,8 @@ ZCAI.RegisterModule("visual_evidence", {
                     entity,
                     observation,
                     contact,
-                    now
+                    now,
+                    validationResult
                 )
 
             if accepted then
