@@ -1,6 +1,6 @@
 --[[
     ZCAI - Sandbox Social Signal Perception
-    Version: 0.1.1
+    Version: 0.1.2
 
     Observes a small, deliberately conservative subset of Z-City's native
     social signals from human players:
@@ -32,16 +32,21 @@ ZCAI.RegisterModule("sandbox_social_signals", {
         "perception",
         "social_relationships",
         "sandbox_cognition",
+        "sandbox_familiarity",
         "zcity_communication"
     },
 
     Initialize = function(self, framework)
 
         local Social = framework.SocialRelationships
+        local Familiarity = framework.SandboxFamiliarity
         local Communication = framework.ZCityCommunication
 
         if not istable(Social) or
             not isfunction(Social.GetDisposition) or
+            not istable(Familiarity) or
+            not isfunction(Familiarity.RecordInteraction) or
+            not isfunction(Familiarity.RecordResponse) or
             not istable(Communication) or
             not isfunction(Communication.Greet) or
             not isfunction(Communication.PerformGesture) then
@@ -52,7 +57,7 @@ ZCAI.RegisterModule("sandbox_social_signals", {
 
         local API = {}
 
-        API.Version = "0.1.1"
+        API.Version = "0.1.2"
 
         API.Settings = {
             MaximumDistance = 900,
@@ -364,6 +369,23 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                 API.Statistics.AcknowledgementSignals =
                     API.Statistics.AcknowledgementSignals + 1
             end
+
+            -- This observer now has a verified, directed social cue.
+            -- Save it to this bot's private contact history once; merged
+            -- repeat events do not inflate familiarity.
+            Familiarity.RecordInteraction(
+                bot,
+                state,
+                speaker,
+                {
+                    Direction = "inbound",
+                    Kind = signalKind,
+                    Channel = channel,
+                    Detail = detail,
+                    Result = "observed"
+                },
+                now
+            )
 
             return true, "queued"
         end
@@ -724,6 +746,18 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                     if pending.Kind == "greeting" then
                         RecordInteraction(bot, state, speaker, now, pending.Kind, result)
                     end
+
+                    Familiarity.RecordResponse(
+                        bot,
+                        state,
+                        speaker,
+                        {
+                            Kind = "reply_to_" .. tostring(pending.Kind),
+                            GesturePlayed = result and result.GesturePlayed == true or false,
+                            PhrasePlayed = result and result.PhrasePlayed == true or false
+                        },
+                        now
+                    )
                 else
                     signals.Statistics.ResponsesFailed =
                         signals.Statistics.ResponsesFailed + 1
