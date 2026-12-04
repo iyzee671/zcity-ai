@@ -507,6 +507,7 @@ ZCAI.RegisterModule("sandbox_familiarity", {
             end
 
             local now = CurTime()
+            local previousGlobalStatistics = table.Copy(API.Statistics)
 
             Check(
                 "No interactions means unknown familiarity",
@@ -663,6 +664,12 @@ ZCAI.RegisterModule("sandbox_familiarity", {
                     Social.GetDisposition(firstBot, secondBot) == dispositionBefore,
                 tostring(dispositionBefore)
             )
+
+            -- Synthetic records use scratch states and must not pollute
+            -- live global diagnostics.
+            for key, value in pairs(previousGlobalStatistics) do
+                API.Statistics[key] = value
+            end
 
             return result
         end
