@@ -40,7 +40,8 @@ This table describes the state of the project, not a promise that every feature 
 | Perception | Implemented | Scans nearby entities, classifies them, performs line-of-sight checks, and maintains visible and nearby entity information. |
 | Generic memory | Implemented and tested | Stores per-bot entity observations and generic facts, including timestamps, confidence/source metadata, expiry, and pruning. |
 | Generic knowledge and beliefs | Implemented and tested | Stores claims, supporting and contradicting evidence, confidence values, expiry, and memory snapshots. Its synthetic self-test passed 60/60 checks across four managed bots. |
-| Generic evidence intake | Implemented in the repository; validation in progress | Registers evidence sources, accepts evidence for existing claims, deduplicates events, tracks provenance, and supports expiry and withdrawal. Automatic event-source integrations are not complete. |
+| Generic evidence intake | Implemented; in-game validation pending | Registers evidence sources, accepts evidence for existing claims, deduplicates events, tracks provenance, and supports expiry and withdrawal. |
+| Visual evidence producer | Implemented in the repository; in-game validation pending | Consumes completed perception scans, validates line of sight and field of view, creates short-lived observation claims, and submits deduplicated evidence. |
 | Utility-based decision system | Early implementation | Registers actions, checks eligibility, evaluates utility, selects actions, and manages action transitions. |
 | Homicide behavior | Early implementation | Social positioning and investigation actions are active. Autonomous combat is disabled. |
 | Homicide-specific knowledge | Implemented as a separate specialized system | Tracks role-related knowledge, suspicion, player information, and carefully verified witnessed attacks and kills. |
@@ -50,7 +51,7 @@ This table describes the state of the project, not a promise that every feature 
 ### Important current limitations
 
 - **No autonomous combat.** Bots do not currently run a complete attack, aim, reload, weapon-selection, or tactical combat loop.
-- **Evidence sources are not fully connected.** The generic evidence API exists, but visual, audio, damage, and interaction producers still need deliberate integrations. Registering a source does not automatically capture events.
+- **Evidence-source coverage is incomplete.** A generic visual-observation producer now connects perception to evidence and knowledge, but it still needs live in-game validation. Audio, damage, death, and interaction producers are planned, not implemented.
 - **Mode registration is not mode completion.** A mode definition being present does not mean bots can fully play that mode.
 - **Knowledge is per bot.** The generic system does not give every bot a shared omniscient view of the server. Homicide-specific knowledge remains separate from generic knowledge.
 - **Homicide is the first behavior target, not a finished game mode implementation.**
@@ -69,7 +70,7 @@ ZCAI is split into four main layers:
 ### High-level information flow
 
 - The **Z-City adapter** supplies game and actor context, such as the active mode, round state, roles, teams, relationships, and available capabilities.
-- **Perception** observes entities and submits visible observations to each bot's **memory**.
+- **Perception** observes entities and submits visible observations to each bot's **memory**. The separate **visual evidence producer** consumes completed scans, checks line of sight and the bot's view cone, then creates a short-lived claim and submits one evidence event per contact episode.
 - **Evidence sources** will submit specific events through the generic evidence API. The evidence layer validates and deduplicates those events before passing them to **knowledge**.
 - **Knowledge** maintains claims and confidence based on supporting and contradicting evidence.
 - The framework builds a standardized **context** from the adapter and the bot's own state.
@@ -91,6 +92,7 @@ The addon itself is in the **zcity_ai/** directory at the repository root.
   - **combat.lua** — weapon inspection and combat interfaces.
   - **decision_making.lua** — utility-based action selection.
   - **evidence.lua** — generic evidence intake and routing.
+  - **visual_evidence.lua** — line-of-sight and field-of-view validated visual-observation evidence producer.
   - **framework_diagnostics.lua** — framework and context diagnostics.
   - **gamemode_awareness.lua** — Z-City mode, round, role, team, relationship, and objective awareness.
   - **homicide_behavior.lua** — early Homicide actions.
@@ -169,6 +171,8 @@ Commands are server-side. Commands that check authorization must be run from the
 | zcity_ai_evidence_records | Lists stored evidence records. |
 | zcity_ai_evidence_sources | Lists registered evidence sources and defaults. |
 | zcity_ai_evidence_test | Runs the evidence-layer preflight test. |
+| zcity_ai_visual_evidence | Reports visual contact tracking and visual evidence statistics. |
+| zcity_ai_visual_evidence_test | Runs an end-to-end claim, submission, deduplication, withdrawal, and cleanup test. |
 
 ### Homicide diagnostics
 
@@ -252,7 +256,7 @@ Legend: **Complete** means implemented and tested to the current milestone; **In
 
 ### Phase 4 — Generic evidence acquisition
 
-**Status: In progress**
+**Status: Implemented; in-game validation pending**
 
 - [x] Add a generic evidence source registry.
 - [x] Normalize event IDs, claims, stances, and evidence parameters.
@@ -261,18 +265,19 @@ Legend: **Complete** means implemented and tested to the current milestone; **In
 - [x] Track provenance, source weights, confidence strength, metadata, and expiry.
 - [x] Support evidence withdrawal and capacity pruning.
 - [x] Add evidence diagnostics and a preflight test.
-- [ ] Validate the evidence module in a live server session.
-- [ ] Test a complete accepted-evidence → knowledge-confidence update → withdrawal/expiry cycle.
+- [x] Add an end-to-end synthetic test for claim creation, evidence submission, deduplication, withdrawal, and cleanup.
+- [ ] Run the evidence preflight and end-to-end tests in a live server session.
 - [ ] Confirm capacity pruning and entity-reference cleanup under sustained activity.
 - [ ] Document stable event-ID conventions for every producer.
 
 ### Phase 5 — Live evidence sources
 
-**Status: Planned**
+**Status: In progress — visual source implemented, in-game validation pending**
 
 Connect real game events to the generic evidence intake layer. Each producer must apply its own validity checks and submit evidence only for claims that the event can reasonably support.
 
-- [ ] **Visual observation:** create event records from meaningful observed changes, not every perception scan.
+- [x] **Visual observation:** submit short-lived evidence for new visual-contact episodes, gated by line of sight and the bot's view cone. Consecutive scans do not create duplicate evidence.
+- [ ] Validate visual-observation claims and event statistics in a live server session.
 - [ ] **Audio perception:** identify sound events, estimate direction/range where possible, and preserve uncertainty.
 - [ ] **Damage events:** distinguish damage attempted from damage actually taken; validate attacker, victim, and observer context.
 - [ ] **Death events:** record what a bot could actually observe and separate direct observation from inference.
