@@ -341,6 +341,10 @@ ZCAI.RegisterModule("sandbox_social_signals", {
         end
 
         function API.ReceiveSignal(speaker, signalKind, channel, detail, now)
+            if framework.ActiveModeID ~= "sandbox" then
+                return 0
+            end
+
             if not IsValid(speaker) or
                 not speaker:IsPlayer() or
                 not speaker:Alive() or
