@@ -2084,8 +2084,22 @@ ZCAI.RegisterModule("audio_perception", {
                 evidenceState.LastClaim or
                 nil
 
-            local previousRecentCount =
-                #audio.RecentEvents
+            -- Snapshot the complete mutable per-bot audio state touched
+            -- by ProcessEvent. A count-only snapshot is insufficient:
+            -- when RecentEvents is at its cap, inserting the test event
+            -- evicts a real observation that removing the test event cannot
+            -- bring back. ProcessEvent may also prune old dedupe entries.
+            local previousRecentEvents =
+                table.Copy(audio.RecentEvents)
+
+            local previousSeenEventIDs =
+                table.Copy(audio.SeenEventIDs)
+
+            local previousDedupeEvents =
+                table.Copy(audio.DedupeEvents)
+
+            local previousLastDedupePrune =
+                audio.LastDedupePrune
 
             local testDedupeKey =
                 BuildSpatialDedupeKey(event)
@@ -2311,26 +2325,20 @@ ZCAI.RegisterModule("audio_perception", {
             -- RESTORE DIAGNOSTIC / DEDUPE STATE
             --------------------------------------------------
 
-            audio.SeenEventIDs[eventID] =
-                previousSeenTimestamp
+            -- Restore complete collections, not just the synthetic
+            -- keys. ProcessEvent can prune old entries and its bounded
+            -- RecentEvents list can evict a real event when already full.
+            audio.SeenEventIDs =
+                previousSeenEventIDs
 
-            audio.DedupeEvents[testDedupeKey] =
-                previousDedupeTimestamp
+            audio.DedupeEvents =
+                previousDedupeEvents
 
-            for index = #audio.RecentEvents, 1, -1 do
+            audio.RecentEvents =
+                previousRecentEvents
 
-                local recent =
-                    audio.RecentEvents[index]
-
-                if istable(recent) and
-                    recent.EventID == eventID then
-
-                    table.remove(
-                        audio.RecentEvents,
-                        index
-                    )
-                end
-            end
+            audio.LastDedupePrune =
+                previousLastDedupePrune
 
             audio.Statistics =
                 previousStatistics
@@ -2369,9 +2377,10 @@ ZCAI.RegisterModule("audio_perception", {
             end
 
             local diagnosticsClean =
-                #audio.RecentEvents == previousRecentCount and
-                audio.SeenEventIDs[eventID] == previousSeenTimestamp and
-                audio.DedupeEvents[testDedupeKey] == previousDedupeTimestamp and
+                audio.RecentEvents == previousRecentEvents and
+                audio.SeenEventIDs == previousSeenEventIDs and
+                audio.DedupeEvents == previousDedupeEvents and
+                audio.LastDedupePrune == previousLastDedupePrune and
                 audio.Statistics.EventsProcessed == previousStatistics.EventsProcessed and
                 audio.Statistics.EventsHeard == previousStatistics.EventsHeard and
                 audio.Statistics.EvidenceAccepted == previousStatistics.EvidenceAccepted
