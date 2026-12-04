@@ -412,6 +412,7 @@ ZCAI.RegisterModule("gamemode_awareness", {
                 FindModeTableID(info.ModeObject)
 
             if not info.SourceModeID and
+                istable(zb) and
                 isfunction(zb.GetMode) and
                 isstring(info.RoundToken) then
 
