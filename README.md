@@ -4,7 +4,7 @@
 
 The project is being developed around a modular, game-aware architecture: bots perceive the world, maintain their own memories, form beliefs from evidence, evaluate possible actions, and use a navigation system to move through the map. Gamemode-specific knowledge and behavior are kept separate from the generic AI systems wherever possible.
 
-> **Development status: experimental / work in progress.** The framework, fake-client lifecycle, navigation, perception, memory, generic knowledge, evidence intake, and per-bot cross-modal processing are implemented. The first Sandbox cognitive core is now wired into the generic decision loop: it can generate a social approach goal from a bot's own visible observations, navigate toward a player, and attempt a Z-City greeting. This new behavior still needs live in-game validation. Friendship learning, hostility inference, invitations, teams, autonomous combat, and complete support for the other registered modes are not implemented.
+> **Development status: experimental / work in progress.** The framework, fake-client lifecycle, navigation, perception, memory, generic knowledge, evidence intake, and per-bot cross-modal processing are implemented. The first Sandbox social behavior has been validated in-game: bots can select a visible neutral player, approach, wave, and say "hi". A separate one-shot conversation layer now schedules a random phrase and a Z-City thumb-up gesture after that greeting, but the follow-up still needs live validation. Friendship learning, hostility inference, invitations, teams, autonomous combat, and complete support for the other registered modes are not implemented.
 
 ---
 
@@ -48,8 +48,9 @@ This table describes the state of the project, not a promise that every feature 
 | Audio perception producer | Implemented; live capture observed | Captures server sound events, estimates per-bot direction and relative range, applies a conservative obstruction penalty, and submits short-lived audio evidence. Synthetic tests and live event capture have been exercised; range and classification tuning remain ongoing. |
 | Cross-modal perception | Implemented; live validation pending | Correlates a bot's recent sound observations with its own visible entities using spatial and temporal limits; uses a per-bot evaluation cache and round-robin candidate scan to avoid repeated work while allowing spatial rechecks after meaningful movement. It records uncertain associations without inferring causation. |
 | Utility-based decision system | Early implementation; first Sandbox action integrated | Registers actions, checks eligibility, evaluates utility, selects actions, and manages action transitions. The Sandbox social-approach action uses this generic decision API. |
-| Z-City social communication bridge | Implemented; in-game validation pending | Provides fakeclient-safe server-side phrase playback and gesture execution using Z-City phrase tables, validation hooks, DoAnimationEvent, and hg.RunZManipAnim. |
-| Sandbox cognitive core | Early implementation; in-game validation pending | Tracks per-bot social need, selects visible neutral/ally players, requests a standoff navigation route, and attempts a one-time wave/greeting interaction. Per-bot greeting success/failure counters and last-result diagnostics are included. |
+| Z-City social communication bridge | Initial greeting validated in-game | Provides fakeclient-safe phrase playback and gesture execution using Z-City phrase tables, validation hooks, DoAnimationEvent, and hg.RunZManipAnim. Random phrase playback mirrors the normal hg_phrase selection path; custom hand gestures use the same hg.RunZManipAnim dispatcher as hg_hand_gesture. |
+| Sandbox cognitive core | Initial approach and greeting validated in-game | Tracks per-bot social need, selects visible neutral/ally players, requests a standoff navigation route, and performs a one-time wave/“hi” greeting. Per-bot greeting success/failure counters and last-result diagnostics are included. | 
+| Sandbox conversation layer | Implemented; follow-up validation pending | Observes a successful greeting, waits for gesture/phrase cooldowns, verifies the same target remains visible and nearby, then performs one random phrase plus a thumb-up gesture. It does not create an idle chatter loop or change social disposition. |
 | Homicide behavior | Early implementation | Social positioning and investigation actions are active. Autonomous combat is disabled. |
 | Homicide-specific knowledge | Implemented as a separate specialized system | Tracks role-related knowledge, suspicion, player information, and carefully verified witnessed attacks and kills. |
 | Combat | Inspection/profile foundation only | Inspects weapons and exposes shared combat information. Autonomous combat execution is disabled. |
@@ -61,7 +62,7 @@ This table describes the state of the project, not a promise that every feature 
 - **Evidence-source coverage is incomplete.** Visual observation has passed live in-game checks. Audio capture and per-bot processing have been exercised in-game; range and sound classification still need tuning. Cross-modal association is newly implemented and awaits in-game validation. Damage, death, and interaction producers are not implemented.
 - **Mode registration is not mode completion.** A mode definition being present does not mean bots can fully play that mode.
 - **Knowledge is per bot.** The generic system does not give every bot a shared omniscient view of the server. Homicide-specific knowledge remains separate from generic knowledge.
-- **Sandbox social intelligence is at its first milestone.** Bots can now select a social approach goal and attempt a Z-City wave/greeting, but this behavior still needs live validation. They do not yet learn friendship or hostility from interactions, negotiate invitations, or form teams.
+- **Sandbox social intelligence is at its first interaction milestone.** The approach, wave, and “hi” greeting have been validated in-game. A one-shot follow-up now schedules a random phrase and thumb-up gesture, but that continuation still needs in-game validation. Bots do not yet learn friendship or hostility from interactions, negotiate invitations, or form teams.
 - **Homicide is a separate behavior profile, not the default.** Its existing role-aware behavior and knowledge remain specialized to Homicide.
 
 ---
@@ -82,7 +83,7 @@ ZCAI is split into four main layers:
 - **Evidence sources** will submit specific events through the generic evidence API. The evidence layer validates and deduplicates those events before passing them to **knowledge**.
 - **Knowledge** maintains claims and confidence based on supporting and contradicting evidence.
 - **Social relationships** store each bot's own disposition toward each entity. The Sandbox baseline is neutral unless that particular bot has an explicit relationship override.
-- The **Sandbox cognitive core** evaluates a per-bot social need against that bot's own visible-player observations and generates a persistent approach goal.
+- The **Sandbox cognitive core** evaluates a per-bot social need against that bot's own visible-player observations and generates a persistent approach goal. After a successful greeting, the separate **Sandbox conversation layer** waits for cooldowns and performs one random phrase and thumb-up gesture if the original target is still visible and nearby.
 - The framework builds a standardized **context** from the adapter and the bot's own state.
 - The **decision system** evaluates registered actions and selects one according to eligibility and utility.
 - The Sandbox social action requests a standoff route through **locomotion** and uses the **Z-City communication bridge** to attempt a native wave and greeting. It does not automatically change the target's disposition.
@@ -102,6 +103,7 @@ The addon itself is in the **zcity_ai/** directory at the repository root.
   - **combat.lua** — weapon inspection and combat interfaces.
   - **decision_making.lua** — utility-based action selection.
   - **sandbox_cognition.lua** — per-bot Sandbox needs, social goal generation, approach planning, and greeting action.
+  - **sandbox_conversation.lua** — delayed one-shot phrase and gesture follow-ups after greetings.
   - **evidence.lua** — generic evidence intake and routing.
   - **visual_evidence.lua** — line-of-sight and field-of-view validated visual-observation evidence producer.
   - **audio_perception.lua** — per-bot spatial sound evaluation, memory integration, and audio evidence producer.
@@ -145,6 +147,8 @@ Run these commands from the server console after the addon has loaded:
 - **zcity_ai_debug** — toggle or inspect navigation debug output, depending on its current command implementation.
 - **zcity_ai_sandbox_brain_test** — run synthetic utility, disposition, cooldown, dependency, and per-bot isolation checks.
 - **zcity_ai_sandbox_brain** — inspect each bot's social intent, target, need level, route and greeting statistics.
+- **zcity_ai_sandbox_conversation_test** — test follow-up eligibility, cooldown timing, dependencies, and per-bot isolation.
+- **zcity_ai_sandbox_conversation** — inspect pending and completed post-greeting interactions.
 
 Start with a small number of bots while testing. More bots increase the amount of perception, memory, decision, and navigation work performed by the server.
 
@@ -198,7 +202,9 @@ Commands are server-side. Commands that check authorization must be run from the
 | zcity_ai_social_test | Tests neutral defaults, friendly/hostile overrides, clearing, and per-bot relationship isolation. |
 | zcity_ai_sandbox_brain | Reports per-bot Sandbox intent, social need, target, route and greeting state. |
 | zcity_ai_sandbox_brain_test | Runs 14 synthetic scoring, hostility exclusion, distance, need, cooldown, dependency, greeting-counter and per-bot isolation checks. |
-| zcity_ai_communication | Reports Z-City phrase/gesture capabilities and bridge statistics. |
+| zcity_ai_sandbox_conversation | Reports per-bot pending and completed follow-up interactions. |
+| zcity_ai_sandbox_conversation_test | Tests greeting detection, cooldown timing, communication dependencies, and per-bot isolation. |
+| zcity_ai_communication | Reports Z-City phrase/gesture capabilities and bridge statistics, including random phrase playback. |
 
 ### Homicide diagnostics
 
@@ -330,7 +336,9 @@ The utility-based decision framework is present. Homicide's early social actions
 - [x] Add per-bot Sandbox social-need state and utility-scored visible-player goal generation.
 - [x] Add a Sandbox social-approach action with a standoff A* route and goal persistence.
 - [x] Add a Z-City bridge for fakeclient-safe greeting phrases and gestures.
-- [ ] Validate the complete approach, wave, and phrase interaction in-game with managed fakeclients.
+- [x] Validate the approach, wave, and “hi” greeting in-game with managed fakeclients.
+- [x] Implement one delayed random phrase and thumb-up gesture after a successful greeting.
+- [ ] Validate the follow-up phrase and gesture in-game with managed fakeclients.
 - [ ] Build generic idle, explore, follow, move-to, investigate, and regroup actions.
 - [ ] Add generic threat assessment and flee/retreat behavior.
 - [ ] Add context-aware action interruption and recovery.
