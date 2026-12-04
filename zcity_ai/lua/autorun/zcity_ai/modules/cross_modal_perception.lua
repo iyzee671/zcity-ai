@@ -1,13 +1,15 @@
 --[[
     ZCAI - Cross-Modal Perception
-    Version: 1.0.0
+    Version: 1.1.0
 
     Responsibilities:
       - Compare each bot's recent audio observations with its own visible entities
       - Detect conservative spatial and temporal correlations
       - Preserve the distinction between hearing and seeing
       - Record associations as uncertain knowledge with cross-modal evidence
-      - Prevent repeated associations for the same sound/entity pair
+      - Cache evaluated event/entity pairs per bot
+      - Recheck spatial rejections after meaningful entity movement
+      - Scan candidates fairly with a round-robin cursor
       - Expose diagnostics and synthetic evaluation tests
 
     Important:
