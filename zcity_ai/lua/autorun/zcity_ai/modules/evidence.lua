@@ -91,6 +91,10 @@ ZCAI.RegisterModule("evidence", {
 
         local MAX_WEIGHT = 100
 
+        if framework.Config.EvidencePruneInterval == nil then
+            framework.Config.EvidencePruneInterval = 1
+        end
+
         --------------------------------------------------
         -- LOGGING
         --------------------------------------------------
@@ -1756,11 +1760,13 @@ ZCAI.RegisterModule("evidence", {
         --------------------------------------------------
         -- PREFLIGHT SELF TEST
         --
-        -- This deliberately does not create claims or
-        -- modify existing knowledge.
+        -- This uses unique temporary claims and removes
+        -- them before returning. Existing claims are not
+        -- modified.
         --
-        -- It verifies the evidence layer and checks that
-        -- unknown claims are safely rejected.
+        -- It verifies the evidence API, safe rejection of
+        -- unknown claims, and cleanup ordering with the
+        -- generic Knowledge maintenance system.
         --------------------------------------------------
 
         function API.RunSelfTest(bot)
@@ -2095,6 +2101,52 @@ ZCAI.RegisterModule("evidence", {
         end
 
         --------------------------------------------------
+        -- PERIODIC EXPIRY MAINTENANCE
+        --------------------------------------------------
+
+        self.OnBotThink = function(
+            module,
+            bot,
+            state
+        )
+            if not IsValid(bot) or
+                not istable(state) then
+
+                return
+            end
+
+            local evidenceState =
+                API.EnsureState(
+                    bot,
+                    state
+                )
+
+            if not evidenceState then
+                return
+            end
+
+            local now = CurTime()
+
+            local interval = math.max(
+                tonumber(framework.Config.EvidencePruneInterval) or 1,
+                0.1
+            )
+
+            if now < (evidenceState.NextPrune or 0) then
+                return
+            end
+
+            API.Prune(
+                bot,
+                evidenceState,
+                now
+            )
+
+            evidenceState.NextPrune =
+                now + interval
+        end
+
+        --------------------------------------------------
         -- BOT CREATED
         --------------------------------------------------
 
@@ -2313,7 +2365,7 @@ ZCAI.RegisterModule("evidence", {
                     return
                 end
 
-                Log("========== EVIDENCE PREFLIGHT ==========")
+                Log("========== EVIDENCE TEST ==========")
 
                 local totalPassed = 0
 
@@ -2382,7 +2434,7 @@ ZCAI.RegisterModule("evidence", {
                     totalFailed
                 )
 
-                Log("========================================")
+                Log("====================================")
             end
         )
 
