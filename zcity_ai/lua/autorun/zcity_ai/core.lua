@@ -1216,6 +1216,57 @@ function ZCAI.BuildContext(bot, state)
     end
 
     --------------------------------------------------
+    -- GAMEMODE-AWARENESS FALLBACK CONTEXT
+    --------------------------------------------------
+
+    -- The Z-City adapter may be absent in stock Sandbox even while the
+    -- generic awareness module can still identify the Sandbox profile.
+    -- Fill missing game fields without overwriting adapter-provided values.
+    if istable(ZCAI.GameMode) and
+        isfunction(ZCAI.GameMode.GetCurrentModeInfo) then
+
+        local success, info = pcall(
+            ZCAI.GameMode.GetCurrentModeInfo
+        )
+
+        if success and istable(info) then
+            context.Game = istable(context.Game) and context.Game or {}
+
+            if context.Game.ID == nil then
+                context.Game.ID = info.ZCAIModeID
+            end
+
+            if context.Game.SourceID == nil then
+                context.Game.SourceID = info.SourceModeID
+            end
+
+            if context.Game.Name == nil then
+                context.Game.Name = info.DisplayName
+            end
+
+            if context.Game.Variant == nil then
+                context.Game.Variant = info.Variant
+            end
+
+            if context.Game.Phase == nil or context.Game.Phase == "unknown" then
+                context.Game.Phase = info.RoundPhase or context.Game.Phase
+            end
+
+            if context.Game.RoundState == nil then
+                context.Game.RoundState = info.RoundState
+            end
+
+            if context.Game.RoundActive == nil then
+                context.Game.RoundActive = info.RoundActive
+            end
+
+            if context.Game.RoundToken == nil then
+                context.Game.RoundToken = info.RoundToken
+            end
+        end
+    end
+
+    --------------------------------------------------
     -- ADDITIONAL CONTEXT PROVIDERS
     --------------------------------------------------
 
