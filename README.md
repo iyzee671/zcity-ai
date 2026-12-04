@@ -49,7 +49,7 @@ This table describes the state of the project, not a promise that every feature 
 | Cross-modal perception | Implemented; live validation pending | Correlates a bot's recent sound observations with its own visible entities using spatial and temporal limits; uses a per-bot evaluation cache and round-robin candidate scan to avoid repeated work while allowing spatial rechecks after meaningful movement. It records uncertain associations without inferring causation. |
 | Utility-based decision system | Early implementation; first Sandbox action integrated | Registers actions, checks eligibility, evaluates utility, selects actions, and manages action transitions. The Sandbox social-approach action uses this generic decision API. |
 | Z-City social communication bridge | Implemented; in-game validation pending | Provides fakeclient-safe server-side phrase playback and gesture execution using Z-City phrase tables, validation hooks, DoAnimationEvent, and hg.RunZManipAnim. |
-| Sandbox cognitive core | Early implementation; in-game validation pending | Tracks per-bot social need, selects visible neutral/ally players, requests a standoff navigation route, and attempts a one-time wave/greeting interaction. |
+| Sandbox cognitive core | Early implementation; in-game validation pending | Tracks per-bot social need, selects visible neutral/ally players, requests a standoff navigation route, and attempts a one-time wave/greeting interaction. Per-bot greeting success/failure counters and last-result diagnostics are included. |
 | Homicide behavior | Early implementation | Social positioning and investigation actions are active. Autonomous combat is disabled. |
 | Homicide-specific knowledge | Implemented as a separate specialized system | Tracks role-related knowledge, suspicion, player information, and carefully verified witnessed attacks and kills. |
 | Combat | Inspection/profile foundation only | Inspects weapons and exposes shared combat information. Autonomous combat execution is disabled. |
@@ -197,7 +197,7 @@ Commands are server-side. Commands that check authorization must be run from the
 | zcity_ai_social | Reports per-bot explicit social dispositions. |
 | zcity_ai_social_test | Tests neutral defaults, friendly/hostile overrides, clearing, and per-bot relationship isolation. |
 | zcity_ai_sandbox_brain | Reports per-bot Sandbox intent, social need, target, route and greeting state. |
-| zcity_ai_sandbox_brain_test | Runs synthetic scoring, hostility exclusion, distance, need, cooldown, dependency and per-bot isolation checks. |
+| zcity_ai_sandbox_brain_test | Runs 14 synthetic scoring, hostility exclusion, distance, need, cooldown, dependency, greeting-counter and per-bot isolation checks. |
 | zcity_ai_communication | Reports Z-City phrase/gesture capabilities and bridge statistics. |
 
 ### Homicide diagnostics
