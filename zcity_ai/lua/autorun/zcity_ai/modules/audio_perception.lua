@@ -399,6 +399,8 @@ ZCAI.RegisterModule("audio_perception", {
 
                 LastDirection = nil,
 
+                LastOccluded = false,
+
                 LastSeenAt = 0
             }
         end
@@ -1430,6 +1432,8 @@ ZCAI.RegisterModule("audio_perception", {
 
             stats.LastDirection = evaluation.RelativeDirection
 
+            stats.LastOccluded = evaluation.Occluded
+
             stats.LastSeenAt = now
 
             return true, summary
@@ -1881,8 +1885,8 @@ ZCAI.RegisterModule("audio_perception", {
                         tonumber(stats.LastEstimatedRange) or 0
                     )
                 ) ..
-                " units | occluded: " ..
-                tostring(stats.OccludedEvents > 0)
+                " units | last event occluded: " ..
+                tostring(stats.LastOccluded)
             )
 
             return true
@@ -2030,6 +2034,55 @@ ZCAI.RegisterModule("audio_perception", {
 
             local previousStatistics =
                 table.Copy(audio.Statistics)
+
+            local memoryState =
+                Memory.GetState(bot)
+
+            local knowledgeState =
+                Knowledge.GetState(bot)
+
+            local evidenceState =
+                Evidence.GetState(bot)
+
+            local previousMemoryStatistics =
+                memoryState and
+                table.Copy(memoryState.Statistics) or
+                nil
+
+            local previousMemoryLastUpdated =
+                memoryState and
+                memoryState.LastUpdated or
+                nil
+
+            local previousKnowledgeStatistics =
+                knowledgeState and
+                table.Copy(knowledgeState.Statistics) or
+                nil
+
+            local previousKnowledgeLastUpdated =
+                knowledgeState and
+                knowledgeState.LastUpdated or
+                nil
+
+            local previousEvidenceStatistics =
+                evidenceState and
+                table.Copy(evidenceState.Stats) or
+                nil
+
+            local previousEvidenceLastEventAt =
+                evidenceState and
+                evidenceState.LastEventAt or
+                nil
+
+            local previousEvidenceLastSource =
+                evidenceState and
+                evidenceState.LastSource or
+                nil
+
+            local previousEvidenceLastClaim =
+                evidenceState and
+                evidenceState.LastClaim or
+                nil
 
             local previousRecentCount =
                 #audio.RecentEvents
@@ -2281,6 +2334,39 @@ ZCAI.RegisterModule("audio_perception", {
 
             audio.Statistics =
                 previousStatistics
+
+            if memoryState and previousMemoryStatistics then
+
+                memoryState.Statistics =
+                    previousMemoryStatistics
+
+                memoryState.LastUpdated =
+                    previousMemoryLastUpdated
+            end
+
+            if knowledgeState and previousKnowledgeStatistics then
+
+                knowledgeState.Statistics =
+                    previousKnowledgeStatistics
+
+                knowledgeState.LastUpdated =
+                    previousKnowledgeLastUpdated
+            end
+
+            if evidenceState and previousEvidenceStatistics then
+
+                evidenceState.Stats =
+                    previousEvidenceStatistics
+
+                evidenceState.LastEventAt =
+                    previousEvidenceLastEventAt
+
+                evidenceState.LastSource =
+                    previousEvidenceLastSource
+
+                evidenceState.LastClaim =
+                    previousEvidenceLastClaim
+            end
 
             local diagnosticsClean =
                 #audio.RecentEvents == previousRecentCount and
