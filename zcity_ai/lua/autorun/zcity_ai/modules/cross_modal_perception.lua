@@ -89,6 +89,10 @@ ZCAI.RegisterModule("cross_modal_perception", {
         SetDefault("CrossModalEvidenceLifetime", 10)
         SetDefault("CrossModalPruneInterval", 1)
         SetDefault("CrossModalMaxAssociationsPerThink", 8)
+        SetDefault("CrossModalMaxPairChecksPerThink", 96)
+        SetDefault("CrossModalPairCacheLifetime", 5)
+        SetDefault("CrossModalPairCacheMaxEntries", 2048)
+        SetDefault("CrossModalPairRetryMovement", 64)
 
         local function Log(message)
             framework.Log("[CROSS-MODAL] " .. tostring(message))
@@ -128,8 +132,8 @@ ZCAI.RegisterModule("cross_modal_perception", {
 
         framework.CrossModalPerception = {}
         local API = framework.CrossModalPerception
-        API.Version = "1.0.0"
-        API.Schema = 1
+        API.Version = "1.1.0"
+        API.Schema = 2
 
         framework.CrossModalSequence = math.max(
             math.floor(tonumber(framework.CrossModalSequence) or 0), 0
@@ -144,6 +148,9 @@ ZCAI.RegisterModule("cross_modal_perception", {
             return {
                 Schema = API.Schema,
                 Associations = {},
+                EvaluatedPairs = {},
+                NextAudioIndex = 1,
+                NextVisibleIndex = 1,
                 LastPruneAt = 0,
                 Statistics = {
                     PairsEvaluated = 0,
@@ -153,6 +160,10 @@ ZCAI.RegisterModule("cross_modal_perception", {
                     RejectedByTime = 0,
                     RejectedByDistance = 0,
                     DuplicatePairs = 0,
+                    PairCacheSkips = 0,
+                    PairCacheRetries = 0,
+                    PairCachePruned = 0,
+                    PairCacheEvictions = 0,
                     SubmissionFailures = 0,
                     MemoryWriteFailures = 0
                 }
@@ -172,6 +183,34 @@ ZCAI.RegisterModule("cross_modal_perception", {
             local state = framework.GetBotState(bot)
             if not state then return nil end
             return API.EnsureState(bot, state)
+        end
+
+        -- Stable identity for one sound event observed in relation to one entity.
+        function API.GetPairCacheKey(audioEvent, entity)
+            if not istable(audioEvent) or not IsValid(entity) then
+                return nil
+            end
+
+            local eventID = audioEvent.EventID or audioEvent.ID
+            if eventID == nil then return nil end
+
+            return tostring(eventID) .. ":" .. tostring(entity:EntIndex())
+        end
+
+        -- Successful associations stay cached for the event lifetime.
+        -- Spatial rejections are retried only after meaningful entity movement.
+        function API.ShouldReevaluateCachedPair(record, observation, movementThreshold)
+            if not istable(record) then return true end
+            if record.Outcome ~= "spatial_reject" then return false end
+
+            local previousPosition = record.Position
+            local currentPosition = istable(observation) and observation.Position or nil
+            if not isvector(previousPosition) or not isvector(currentPosition) then
+                return true
+            end
+
+            movementThreshold = math.max(tonumber(movementThreshold) or 64, 0)
+            return previousPosition:Distance(currentPosition) >= movementThreshold
         end
 
         -- Pure evaluation: no state mutation, claims, or evidence submission.
@@ -260,6 +299,7 @@ ZCAI.RegisterModule("cross_modal_perception", {
         function API.Prune(bot, state, now)
             local cross = API.EnsureState(bot, state)
             if not cross then return 0 end
+
             now = tonumber(now) or CurTime()
             if now - (cross.LastPruneAt or 0) <
                 math.max(tonumber(CONFIG.CrossModalPruneInterval) or 1, 0.1) then
@@ -268,16 +308,64 @@ ZCAI.RegisterModule("cross_modal_perception", {
             cross.LastPruneAt = now
 
             local removed = 0
-            local lifetime = math.max(
+            local associationLifetime = math.max(
                 tonumber(CONFIG.CrossModalAssociationLifetime) or 15, 1
             )
+
             for key, record in pairs(cross.Associations) do
                 if not istable(record) or
-                    now - (tonumber(record.CreatedAt) or 0) > lifetime then
+                    now - (tonumber(record.CreatedAt) or 0) > associationLifetime then
                     cross.Associations[key] = nil
                     removed = removed + 1
                 end
             end
+
+            local cacheLifetime = math.max(
+                tonumber(CONFIG.CrossModalPairCacheLifetime) or 5, 1
+            )
+            local cacheLimit = math.floor(Clamp(
+                CONFIG.CrossModalPairCacheMaxEntries or 2048,
+                128,
+                8192
+            ))
+            local cacheRecords = {}
+            local cacheCount = 0
+
+            for key, record in pairs(cross.EvaluatedPairs) do
+                local evaluatedAt = istable(record) and
+                    tonumber(record.EvaluatedAt) or nil
+
+                if not evaluatedAt or now - evaluatedAt > cacheLifetime then
+                    cross.EvaluatedPairs[key] = nil
+                    cross.Statistics.PairCachePruned =
+                        cross.Statistics.PairCachePruned + 1
+                    removed = removed + 1
+                else
+                    cacheCount = cacheCount + 1
+                    cacheRecords[#cacheRecords + 1] = {
+                        Key = key,
+                        EvaluatedAt = evaluatedAt
+                    }
+                end
+            end
+
+            if cacheCount > cacheLimit then
+                table.sort(cacheRecords, function(a, b)
+                    return a.EvaluatedAt < b.EvaluatedAt
+                end)
+
+                local excess = cacheCount - cacheLimit
+                for index = 1, excess do
+                    local record = cacheRecords[index]
+                    if record then
+                        cross.EvaluatedPairs[record.Key] = nil
+                        cross.Statistics.PairCacheEvictions =
+                            cross.Statistics.PairCacheEvictions + 1
+                        removed = removed + 1
+                    end
+                end
+            end
+
             return removed
         end
 
@@ -453,44 +541,130 @@ ZCAI.RegisterModule("cross_modal_perception", {
                 return 0
             end
 
+            local cross = API.EnsureState(bot, state)
+            if not cross then return 0 end
+
             now = tonumber(now) or CurTime()
             API.Prune(bot, state, now)
 
-            local maximum = math.floor(Clamp(
+            local audioCount = #audio.RecentEvents
+            local visibleCount = #perception.VisibleEntities
+            if audioCount == 0 or visibleCount == 0 then
+                cross.NextAudioIndex = 1
+                cross.NextVisibleIndex = 1
+                return 0
+            end
+
+            local maximumEvaluations = math.floor(Clamp(
                 CONFIG.CrossModalMaxAssociationsPerThink, 1, 64
             ))
+            local maximumChecks = math.floor(Clamp(
+                CONFIG.CrossModalMaxPairChecksPerThink or 96, 1, 512
+            ))
             local processed = 0
+            local checked = 0
             local timeWindow = math.max(
                 tonumber(CONFIG.CrossModalMaxTimeDifference) or 2.5, 0
             )
+            local retryMovement = math.max(
+                tonumber(CONFIG.CrossModalPairRetryMovement) or 64, 0
+            )
 
-            for _, audioEvent in ipairs(audio.RecentEvents) do
-                if processed >= maximum then break end
-                if not istable(audioEvent) then continue end
+            -- Round-robin candidate traversal prevents early cached pairs from
+            -- monopolizing the per-Think budget and starving later observations.
+            local audioIndex = math.floor(Clamp(
+                cross.NextAudioIndex or 1, 1, audioCount
+            ))
+            local visibleIndex = math.floor(Clamp(
+                cross.NextVisibleIndex or 1, 1, visibleCount
+            ))
+
+            while checked < maximumChecks and processed < maximumEvaluations do
+                local audioEvent = audio.RecentEvents[audioIndex]
+                local observation = perception.VisibleEntities[visibleIndex]
+
+                visibleIndex = visibleIndex + 1
+                if visibleIndex > visibleCount then
+                    visibleIndex = 1
+                    audioIndex = audioIndex + 1
+                    if audioIndex > audioCount then
+                        audioIndex = 1
+                    end
+                end
+
+                cross.NextAudioIndex = audioIndex
+                cross.NextVisibleIndex = visibleIndex
+                checked = checked + 1
+
+                if not istable(audioEvent) or not istable(observation) then
+                    continue
+                end
 
                 local eventAt = tonumber(audioEvent.CreatedAt) or 0
-                if eventAt <= 0 or now - eventAt > timeWindow then continue end
+                if eventAt <= 0 or now - eventAt > timeWindow then
+                    continue
+                end
 
-                for _, observation in ipairs(perception.VisibleEntities) do
-                    if processed >= maximum then break end
-                    if not istable(observation) then continue end
+                local entity = observation.Entity
+                if not IsValid(entity) or entity == bot then
+                    continue
+                end
 
-                    local entity = observation.Entity
-                    if not IsValid(entity) or entity == bot then continue end
+                local contact = visual.Contacts[entity]
+                if not istable(contact) then
+                    continue
+                end
 
-                    local contact = visual.Contacts[entity]
-                    if not istable(contact) then continue end
+                local visibleAt = tonumber(contact.LastVisibleAt)
+                if not visibleAt or math.abs(eventAt - visibleAt) > timeWindow then
+                    continue
+                end
 
-                    local visibleAt = tonumber(contact.LastVisibleAt)
-                    if not visibleAt or math.abs(eventAt - visibleAt) > timeWindow then
-                        continue
+                local pairKey = API.GetPairCacheKey(audioEvent, entity)
+                local cached = pairKey and cross.EvaluatedPairs[pairKey] or nil
+
+                if cached and not API.ShouldReevaluateCachedPair(
+                    cached,
+                    observation,
+                    retryMovement
+                ) then
+                    cross.Statistics.PairCacheSkips =
+                        cross.Statistics.PairCacheSkips + 1
+                    continue
+                end
+
+                if cached then
+                    cross.EvaluatedPairs[pairKey] = nil
+                    cross.Statistics.PairCacheRetries =
+                        cross.Statistics.PairCacheRetries + 1
+                end
+
+                processed = processed + 1
+                local associated, reason = API.TryAssociate(
+                    bot,
+                    state,
+                    audioEvent,
+                    entity,
+                    observation,
+                    now,
+                    {VisibleAt = visibleAt}
+                )
+
+                if pairKey then
+                    local outcome
+                    if associated or reason == "duplicate_pair" then
+                        outcome = "associated"
+                    elseif reason == "outside_spatial_window" then
+                        outcome = "spatial_reject"
                     end
 
-                    processed = processed + 1
-                    API.TryAssociate(
-                        bot, state, audioEvent, entity, observation, now,
-                        {VisibleAt = visibleAt}
-                    )
+                    if outcome then
+                        cross.EvaluatedPairs[pairKey] = {
+                            Outcome = outcome,
+                            Position = CopyVector(observation.Position),
+                            EvaluatedAt = now
+                        }
+                    end
                 end
             end
 
@@ -504,6 +678,7 @@ ZCAI.RegisterModule("cross_modal_perception", {
                 Version = API.Version,
                 Enabled = CONFIG.CrossModalEnabled ~= false,
                 AssociationCount = CountEntries(cross.Associations),
+                PairCacheCount = CountEntries(cross.EvaluatedPairs),
                 Statistics = table.Copy(cross.Statistics)
             }
         end
@@ -557,6 +732,14 @@ ZCAI.RegisterModule("cross_modal_perception", {
                     stats.RejectedByDistance,
                     stats.DuplicatePairs,
                     stats.SubmissionFailures
+                ))
+                Log(string.format(
+                    "Pair cache: %d | skips: %d | retries: %d | pruned: %d | evicted: %d",
+                    status.PairCacheCount,
+                    stats.PairCacheSkips,
+                    stats.PairCacheRetries,
+                    stats.PairCachePruned,
+                    stats.PairCacheEvictions
                 ))
                 Log("-------------------------------------------")
             end
@@ -658,6 +841,44 @@ ZCAI.RegisterModule("cross_modal_perception", {
             )
             Check("Missing timestamp is rejected", not noTimeOK and noTimeReason == "missing_timestamp", noTimeReason)
 
+            local cacheKeyA = API.GetPairCacheKey(audioEvent, testEntity)
+            local cacheKeyB = API.GetPairCacheKey(audioEvent, testEntity)
+            Check(
+                "Pair cache key is stable for an event/entity pair",
+                isstring(cacheKeyA) and cacheKeyA == cacheKeyB,
+                tostring(cacheKeyA)
+            )
+
+            local cachedAssociation = {
+                Outcome = "associated",
+                Position = Vector(0, 0, 0)
+            }
+            Check(
+                "Previously associated pair is skipped",
+                not API.ShouldReevaluateCachedPair(cachedAssociation, observation, 64),
+                "accepted associations remain cached for the event lifetime"
+            )
+
+            local cachedRejection = {
+                Outcome = "spatial_reject",
+                Position = Vector(900, 0, 0)
+            }
+            local smallMovement = table.Copy(observation)
+            smallMovement.Position = Vector(930, 0, 0)
+            Check(
+                "Small movement does not trigger a retry",
+                not API.ShouldReevaluateCachedPair(cachedRejection, smallMovement, 64),
+                "movement below retry threshold"
+            )
+
+            local largeMovement = table.Copy(observation)
+            largeMovement.Position = Vector(820, 0, 0)
+            Check(
+                "Meaningful movement retries a spatial rejection",
+                API.ShouldReevaluateCachedPair(cachedRejection, largeMovement, 64),
+                "movement exceeded retry threshold"
+            )
+
             Check("Cross-modal evidence source registered", Evidence.GetSource("cross_modal") ~= nil,
                 Evidence.GetSource("cross_modal") and "source available" or "missing")
 
@@ -674,6 +895,7 @@ ZCAI.RegisterModule("cross_modal_perception", {
         end)
 
         Log("Initialized. Spatial-temporal association is enabled.")
+        Log("Per-bot pair caching and round-robin candidate scanning are enabled.")
         return true
     end
 })
