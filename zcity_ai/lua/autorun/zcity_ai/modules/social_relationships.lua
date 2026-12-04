@@ -433,8 +433,9 @@ ZCAI.RegisterModule("social_relationships", {
             end
 
             local observer = bots[1]
-            local target = bots[2] or Entity(0)
-            local otherObserver = bots[3]
+            local hasThreeObservers = IsValid(bots[2]) and IsValid(bots[3])
+            local target = hasThreeObservers and bots[2] or Entity(0)
+            local otherObserver = hasThreeObservers and bots[3] or bots[2]
 
             Log("========== SOCIAL RELATIONSHIP TEST ==========")
             local test = API.RunSelfTest(observer, otherObserver, target)
