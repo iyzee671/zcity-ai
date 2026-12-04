@@ -152,7 +152,13 @@ ZCAI.RegisterModule("zcity_communication", {
             return bot
         end
 
-        local function PlayPhraseSound(bot, soundPath, classPhrase)
+        local function PlayPhraseSound(
+            bot,
+            soundPath,
+            classPhrase,
+            overrideMuffled,
+            overridePitch
+        )
             if not IsReady(bot) or not isstring(soundPath) or soundPath == "" then
                 return false, "invalid_phrase"
             end
@@ -162,30 +168,48 @@ ZCAI.RegisterModule("zcity_communication", {
                 return false, "character_unavailable"
             end
 
-            local muffled = bot.armors and bot.armors["face"] == "mask2"
-            local pitch = tonumber(bot.VoicePitch) or 100
+            local muffled
+            if isbool(overrideMuffled) then
+                muffled = overrideMuffled
+            else
+                muffled = bot.armors and bot.armors["face"] == "mask2" or false
+            end
+
+            local voicePitch = tonumber(bot.VoicePitch) or 100
             local soundLevel = classPhrase and
                 (muffled and 75 or 85) or
                 (muffled and 65 or 75)
 
-            local duration = 2
+            local duration = 0
+            local durationKnown = false
+
             if isfunction(SoundDuration) then
                 local success, result = pcall(SoundDuration, soundPath)
-                if success and isnumber(result) and result > 0 then
+                if success and isnumber(result) then
                     duration = result
+                    durationKnown = true
                 end
             end
+
+            -- The normal Z-City phrase handler rejects missing/invalid
+            -- default voice files. Class phrase banks instead use a short
+            -- fixed cooldown because their files are commonly MP3/OGG.
+            if not classPhrase and durationKnown and duration <= 0 then
+                return false, "invalid_sound_duration"
+            end
+
+            local dsp = overridePitch and 56 or muffled and 14 or 0
 
             local success, err = pcall(
                 character.EmitSound,
                 character,
                 soundPath,
                 soundLevel,
-                pitch,
+                voicePitch,
                 1,
                 CHAN_AUTO,
                 0,
-                muffled and 14 or 0
+                dsp
             )
 
             if not success then
@@ -193,10 +217,12 @@ ZCAI.RegisterModule("zcity_communication", {
                 return false, tostring(err)
             end
 
-            if classPhrase or string.find(soundPath, "%.ogg") or string.find(soundPath, "%.mp3") then
-                bot.phrCld = CurTime() + math.max(duration, 1)
+            if classPhrase then
+                bot.phrCld = CurTime() + 2
+            elseif string.find(soundPath, "%.ogg") then
+                bot.phrCld = CurTime() + 1
             else
-                bot.phrCld = CurTime() + duration
+                bot.phrCld = CurTime() + math.max(duration, 0.1)
             end
 
             bot.lastPhr = soundPath
@@ -357,17 +383,21 @@ ZCAI.RegisterModule("zcity_communication", {
             end
 
             local soundPath
+            local isClassPhrase = false
+            local overrideMuffled = nil
+            local overridePitch = nil
 
             -- Z-City's special player classes have their own normal voice banks.
             if istable(hg) and isfunction(hg.GetPlayerClassPhrases) then
-                local success, classPhrases = pcall(
+                local classSuccess, classPhrases = pcall(
                     hg.GetPlayerClassPhrases,
                     bot,
                     "normal"
                 )
 
-                if success and istable(classPhrases) and #classPhrases > 0 then
+                if classSuccess and istable(classPhrases) and #classPhrases > 0 then
                     soundPath = classPhrases[math.random(#classPhrases)]
+                    isClassPhrase = true
                 end
             end
 
@@ -383,7 +413,7 @@ ZCAI.RegisterModule("zcity_communication", {
                 -- Respect Z-City phrase replacement hooks (player class,
                 -- equipment and other server-side voice customizations).
                 if isfunction(hook.Run) then
-                    local success, overridePlayer, overridePhrase, overrideMuffled, overridePitch = pcall(
+                    local hookSuccess, overridePlayer, overridePhrase, muffledValue, pitchValue = pcall(
                         hook.Run,
                         "HG_ReplacePhrase",
                         bot,
@@ -392,18 +422,27 @@ ZCAI.RegisterModule("zcity_communication", {
                         nil
                     )
 
-                    if success and overridePlayer ~= nil then
+                    if hookSuccess and overridePlayer ~= nil then
                         if isstring(overridePhrase) then
                             soundPath = overridePhrase
                         end
-                    elseif not success then
+
+                        overrideMuffled = muffledValue
+                        overridePitch = pitchValue
+                    elseif not hookSuccess then
                         API.Statistics.Failures = API.Statistics.Failures + 1
                         return false, "phrase_replacement_hook_error"
                     end
                 end
             end
 
-            local success, result = PlayPhraseSound(bot, soundPath, false)
+            local success, result = PlayPhraseSound(
+                bot,
+                soundPath,
+                isClassPhrase,
+                overrideMuffled,
+                overridePitch
+            )
             if not success then
                 API.Statistics.Failures = API.Statistics.Failures + 1
                 return false, result
