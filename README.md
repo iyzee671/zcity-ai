@@ -1,6 +1,6 @@
 # ZCAI — Z-City Artificial Intelligence
 
-**ZCAI** is an experimental AI framework for **Garry's Mod's Z-City gamemode**. It uses managed fake clients to bring AI-controlled players into multiplayer servers, with the long-term goal of making them behave like believable participants rather than simple combat NPCs.
+**ZCAI** is an experimental AI framework for **Garry's Mod Sandbox with Z-City's hooks and systems**, while also supporting Z-City's round-based modes. It uses managed fake clients to bring AI-controlled players into multiplayer servers, with the long-term goal of making them behave like believable participants rather than simple combat NPCs.
 
 The project is being developed around a modular, game-aware architecture: bots perceive the world, maintain their own memories, form beliefs from evidence, evaluate possible actions, and use a navigation system to move through the map. Gamemode-specific knowledge and behavior are kept separate from the generic AI systems wherever possible.
 
@@ -15,12 +15,13 @@ The project is being developed around a modular, game-aware architecture: bots p
 - Give every bot its own perception, memory, knowledge, and decision state.
 - Make bots act on information available to them instead of granting them automatic omniscience.
 - Separate generic intelligence systems from Z-City adapters and individual gamemode behavior.
+- Use stock Garry's Mod Sandbox as the default open-ended environment, with Z-City round-based modes selected as specialized profiles.
 - Support multiple Z-City modes through dedicated behavior profiles built on shared systems.
 - Develop and test each subsystem incrementally without destabilizing already-working navigation and lifecycle code.
 
 ### Scope
 
-ZCAI targets the **Z-City gamemode** and its multiplayer gameplay systems. It is not intended to be a Sandbox NPC pack or a replacement for the stock NextBot system. Bots are managed fake clients, so they participate as player entities and use the framework's server-side lifecycle and input handling.
+ZCAI's default target is the **stock Sandbox gamemode with Z-City installed or hooking its systems**. In this environment bots are neutral Sandbox inhabitants. When a Z-City round-based mode is explicitly selected, ZCAI switches to that mode's dedicated behavior profile. Bots are managed fake clients, so they participate as player entities and use the framework's server-side lifecycle and input handling; they are not ordinary NPCs or stock NextBots.
 
 The Z-City gamemode source is available at [uzelezz123/Z-City](https://github.com/uzelezz123/Z-City).
 
@@ -152,7 +153,7 @@ Commands are server-side. Commands that check authorization must be run from the
 |---|---|
 | zcity_ai_framework_status | Reports bootstrap state, initialized modules, adapters, behavior modes, and context providers. |
 | zcity_ai_context | Prints the standardized context built for managed bots. |
-| zcity_ai_gamemode | Reports detected Z-City mode and round information. |
+| zcity_ai_gamemode | Reports engine gamemode, Sandbox fallback detection, and Z-City mode/round information. |
 | zcity_ai_mode_status | Reports active behavior-mode runtime state. |
 | zcity_ai_spawn | Spawns a managed bot. |
 | zcity_ai_remove | Removes a managed bot. |
@@ -185,7 +186,9 @@ Commands are server-side. Commands that check authorization must be run from the
 | zcity_ai_audio_perception | Reports sound-event queue, per-bot hearing statistics, and the latest audio observation. |
 | zcity_ai_audio_perception_test | Runs a synthetic end-to-end audio evaluation, memory, knowledge, evidence, deduplication, and cleanup test. |
 | zcity_ai_cross_modal | Reports per-bot cross-modal associations and correlation statistics. |
-| zcity_ai_cross_modal_test | Tests spatial/temporal matching, rejection boundaries, exact source correspondence, and source registration. |
+| zcity_ai_cross_modal_test | Tests spatial/temporal matching, rejection boundaries, exact source correspondence, pair caching, and source registration. |
+| zcity_ai_social | Reports per-bot explicit social dispositions. |
+| zcity_ai_social_test | Tests neutral defaults, friendly/hostile overrides, clearing, and per-bot relationship isolation. |
 
 ### Homicide diagnostics
 
