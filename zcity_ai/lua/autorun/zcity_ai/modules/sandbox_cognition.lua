@@ -587,12 +587,23 @@ ZCAI.RegisterModule("sandbox_cognition", {
             brain.LastTargetSeenAt = CurTime()
 
             if distance <= API.Settings.InteractionDistance then
-                ClearOwnedRoute(
-                    bot,
-                    state,
-                    brain,
-                    "Reached social interaction distance."
-                )
+                if brain.RouteOwned then
+                    ClearOwnedRoute(
+                        bot,
+                        state,
+                        brain,
+                        "Reached social interaction distance."
+                    )
+                elseif state.hasRoute and isfunction(Locomotion.ResetRoute) then
+                    -- Stop an existing exploration route while the bot
+                    -- performs a face-to-face interaction.
+                    Locomotion.ResetRoute(
+                        bot,
+                        state,
+                        "Sandbox social interaction took priority."
+                    )
+                    state.nextDestinationAttempt = CurTime() + 3
+                end
 
                 FaceTarget(bot, target)
 
@@ -658,6 +669,8 @@ ZCAI.RegisterModule("sandbox_cognition", {
             local brain = API.EnsureState(bot, state)
             if not brain then return end
 
+            local wasActive = brain.ActiveIntent ~= nil or brain.RouteOwned
+
             ClearOwnedRoute(
                 bot,
                 state,
@@ -671,8 +684,10 @@ ZCAI.RegisterModule("sandbox_cognition", {
             brain.ActiveIntent = nil
             brain.GoalStartedAt = nil
 
-            brain.Statistics.GoalsCancelled = brain.Statistics.GoalsCancelled + 1
-            API.Statistics.GoalsCancelled = API.Statistics.GoalsCancelled + 1
+            if wasActive then
+                brain.Statistics.GoalsCancelled = brain.Statistics.GoalsCancelled + 1
+                API.Statistics.GoalsCancelled = API.Statistics.GoalsCancelled + 1
+            end
         end
 
         local actionRegistered = Decision.RegisterAction(
@@ -732,7 +747,6 @@ ZCAI.RegisterModule("sandbox_cognition", {
                     if not brain then return end
 
                     API.Statistics.Thinks = API.Statistics.Thinks + 1
-                    brain.Statistics.Thinks = brain.Statistics.Thinks + 1
 
                     UpdateSocialGoal(bot, state, brain)
                 end,
