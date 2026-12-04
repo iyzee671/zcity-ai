@@ -1823,6 +1823,12 @@ ZCAI.RegisterModule("evidence", {
             )
 
             Check(
+                "Knowledge evidence retrieval API",
+                isfunction(Knowledge.GetEvidence),
+                "Knowledge.GetEvidence"
+            )
+
+            Check(
                 "Knowledge insertion API",
                 isfunction(Knowledge.AddEvidence),
                 "Knowledge.AddEvidence"
@@ -1851,6 +1857,14 @@ ZCAI.RegisterModule("evidence", {
             --------------------------------------------------
             -- UNKNOWN CLAIM REJECTION
             --------------------------------------------------
+
+            -- Prune first so the before/after comparison
+            -- only measures this rejected submission.
+            API.Prune(
+                bot,
+                state,
+                CurTime()
+            )
 
             local before =
                 state and CountRecords(state) or 0
@@ -1891,6 +1905,191 @@ ZCAI.RegisterModule("evidence", {
                     ", after: " ..
                     after
             )
+
+            --------------------------------------------------
+            -- CLEANUP ORDERING REGRESSION
+            --
+            -- Simulate Knowledge pruning an evidence item
+            -- before the Evidence module prunes its matching
+            -- intake record. This must be treated as an
+            -- already-completed cleanup, not a failure.
+            --------------------------------------------------
+
+            local now = CurTime()
+
+            local cleanupClaimID =
+                "__zcai_evidence_cleanup_sync_" ..
+                tostring(bot:EntIndex()) ..
+                "_" ..
+                tostring(math.floor(now * 1000))
+
+            local cleanupEventID =
+                "cleanup_sync_event_" ..
+                tostring(bot:EntIndex()) ..
+                "_" ..
+                tostring(math.floor(now * 1000))
+
+            local cleanupClaimCreated, cleanupClaim =
+                Knowledge.CreateClaim(
+                    bot,
+                    cleanupClaimID,
+                    bot,
+                    "evidence_cleanup_sync_test",
+                    true,
+                    {
+                        Source = "evidence_self_test",
+
+                        Category = "test",
+
+                        Description =
+                            "Temporary claim for evidence cleanup ordering test.",
+
+                        PriorConfidence = 0.5,
+
+                        PriorWeight = 0.5,
+
+                        ExpiresAt = now + 15,
+
+                        Tags = {
+                            "test",
+                            "evidence_cleanup"
+                        }
+                    }
+                )
+
+            Check(
+                "Cleanup regression claim created",
+                cleanupClaimCreated == true and
+                    istable(cleanupClaim),
+                cleanupClaimCreated and
+                    "Temporary claim created." or
+                    "Claim creation failed."
+            )
+
+            if cleanupClaimCreated then
+
+                local cleanupAccepted, cleanupResult =
+                    API.Submit(
+                        bot,
+                        cleanupClaimID,
+                        cleanupEventID,
+                        "supports",
+                        {
+                            Source = "manual",
+
+                            Strength = 0.8,
+
+                            Weight = 1,
+
+                            Details =
+                                "Synthetic evidence cleanup ordering test.",
+
+                            ExpiresIn = 10
+                        }
+                    )
+
+                Check(
+                    "Cleanup regression evidence accepted",
+                    cleanupAccepted == true,
+                    tostring(cleanupResult)
+                )
+
+                local cleanupRecord =
+                    API.GetRecord(
+                        bot,
+                        cleanupClaimID,
+                        cleanupEventID,
+                        "manual"
+                    )
+
+                Check(
+                    "Cleanup regression intake record exists",
+                    istable(cleanupRecord),
+                    cleanupRecord and
+                        cleanupRecord.KnowledgeEvidenceID or
+                        "Record not found."
+                )
+
+                if cleanupAccepted and cleanupRecord then
+
+                    local knowledgeRemoved =
+                        Knowledge.RemoveEvidence(
+                            bot,
+                            cleanupClaimID,
+                            cleanupRecord.KnowledgeEvidenceID
+                        )
+
+                    Check(
+                        "Simulated prior knowledge pruning",
+                        knowledgeRemoved == true,
+                        tostring(knowledgeRemoved)
+                    )
+
+                    -- Expire the intake record after removing
+                    -- its matching knowledge evidence.
+                    local liveRecord =
+                        state.Records[cleanupRecord.RecordKey]
+
+                    if liveRecord then
+                        liveRecord.ExpiresAt = CurTime() - 1
+                    end
+
+                    local failuresBefore =
+                        state.Stats.KnowledgeFailures
+
+                    local alreadyAbsentBefore =
+                        state.Stats.KnowledgeAlreadyAbsent or 0
+
+                    local pruned =
+                        API.Prune(
+                            bot,
+                            state,
+                            CurTime()
+                        )
+
+                    Check(
+                        "Expired intake record pruned",
+                        pruned == 1 and
+                            API.GetRecord(
+                                bot,
+                                cleanupClaimID,
+                                cleanupEventID,
+                                "manual"
+                            ) == nil,
+                        "Pruned records: " ..
+                            tostring(pruned)
+                    )
+
+                    Check(
+                        "Already-pruned evidence is not a failure",
+                        state.Stats.KnowledgeFailures == failuresBefore and
+                            (state.Stats.KnowledgeAlreadyAbsent or 0) ==
+                                alreadyAbsentBefore + 1,
+                        "Knowledge already absent: " ..
+                            tostring(
+                                state.Stats.KnowledgeAlreadyAbsent or 0
+                            ) ..
+                            " | Failures: " ..
+                            tostring(state.Stats.KnowledgeFailures)
+                    )
+                end
+
+                local cleanupClaimForgotten =
+                    Knowledge.ForgetClaim(
+                        bot,
+                        cleanupClaimID
+                    )
+
+                Check(
+                    "Cleanup regression claim removed",
+                    cleanupClaimForgotten == true and
+                        Knowledge.GetClaim(
+                            bot,
+                            cleanupClaimID
+                        ) == nil,
+                    tostring(cleanupClaimForgotten)
+                )
+            end
 
             return result
         end
