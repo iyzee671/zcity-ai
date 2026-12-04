@@ -183,6 +183,10 @@ local defaults = {
 
     RespectRoundState = true,
 
+    -- When stock Sandbox is running without a Z-City round mode,
+    -- use the neutral Sandbox behavior profile.
+    SandboxDefaultEnabled = true,
+
     --------------------------------------------------
     -- INITIAL SPAWNING
     --------------------------------------------------
@@ -1308,6 +1312,30 @@ function ZCAI.BuildContext(bot, state)
     context.CanAct = function()
 
         return ZCAI.CanBotAct(bot)
+    end
+
+    local social = ZCAI.SocialRelationships
+    if istable(social) then
+        context.Social = {
+            GetDisposition = function(target)
+                if not isfunction(social.GetDisposition) then
+                    return nil
+                end
+                return social.GetDisposition(bot, target)
+            end,
+            SetDisposition = function(target, disposition, options)
+                if not isfunction(social.SetDisposition) then
+                    return false, "social API unavailable"
+                end
+                return social.SetDisposition(bot, target, disposition, options)
+            end,
+            ClearDisposition = function(target)
+                if not isfunction(social.ClearDisposition) then
+                    return false, "social API unavailable"
+                end
+                return social.ClearDisposition(bot, target)
+            end
+        }
     end
 
     return context
