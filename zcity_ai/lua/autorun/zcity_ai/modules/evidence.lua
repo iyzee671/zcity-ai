@@ -52,6 +52,7 @@ ZCAI.RegisterModule("evidence", {
         end
 
         if not isfunction(Knowledge.GetClaim) or
+            not isfunction(Knowledge.GetEvidence) or
             not isfunction(Knowledge.AddEvidence) or
             not isfunction(Knowledge.RemoveEvidence) then
 
@@ -465,6 +466,8 @@ ZCAI.RegisterModule("evidence", {
 
                     CapacityPruned = 0,
 
+                    KnowledgeAlreadyAbsent = 0,
+
                     KnowledgeFailures = 0
                 },
 
@@ -587,13 +590,56 @@ ZCAI.RegisterModule("evidence", {
 
         local function RemoveKnowledgeEvidence(
             bot,
-            record
+            record,
+            state
         )
             if not IsValid(bot) or
                 not istable(record) then
 
                 return false, "invalid_arguments"
             end
+
+            state = state or API.GetState(bot)
+
+            --------------------------------------------------
+            -- CHECK WHETHER KNOWLEDGE ALREADY PRUNED IT
+            --
+            -- Knowledge performs its own periodic evidence
+            -- expiry. Its cleanup may run before this module
+            -- gets a chance to remove the matching intake
+            -- record. An absent item is already clean; it
+            -- must not be reported as a removal failure.
+            --------------------------------------------------
+
+            local lookupSuccess, existing = pcall(
+                Knowledge.GetEvidence,
+                bot,
+                record.ClaimID,
+                record.KnowledgeEvidenceID
+            )
+
+            if not lookupSuccess then
+
+                return false,
+                    "knowledge_lookup_error: " ..
+                    tostring(existing)
+            end
+
+            if not existing then
+
+                if istable(state) and
+                    istable(state.Stats) then
+
+                    state.Stats.KnowledgeAlreadyAbsent =
+                        (state.Stats.KnowledgeAlreadyAbsent or 0) + 1
+                end
+
+                return true, "already_absent"
+            end
+
+            --------------------------------------------------
+            -- REMOVE THE KNOWLEDGE RECORD
+            --------------------------------------------------
 
             local success, result = pcall(
                 Knowledge.RemoveEvidence,
@@ -610,10 +656,34 @@ ZCAI.RegisterModule("evidence", {
             end
 
             if result == false then
+
+                -- A knowledge maintenance pass may have
+                -- removed the evidence between lookup and
+                -- removal. Verify before declaring failure.
+
+                local verifySuccess, remaining = pcall(
+                    Knowledge.GetEvidence,
+                    bot,
+                    record.ClaimID,
+                    record.KnowledgeEvidenceID
+                )
+
+                if verifySuccess and not remaining then
+
+                    if istable(state) and
+                        istable(state.Stats) then
+
+                        state.Stats.KnowledgeAlreadyAbsent =
+                            (state.Stats.KnowledgeAlreadyAbsent or 0) + 1
+                    end
+
+                    return true, "already_absent"
+                end
+
                 return false, "knowledge_remove_rejected"
             end
 
-            return true
+            return true, "removed"
         end
 
         --------------------------------------------------
@@ -647,10 +717,18 @@ ZCAI.RegisterModule("evidence", {
                     break
                 end
 
-                RemoveKnowledgeEvidence(
-                    bot,
-                    oldestRecord
-                )
+                local removed, reason =
+                    RemoveKnowledgeEvidence(
+                        bot,
+                        oldestRecord,
+                        state
+                    )
+
+                if not removed then
+
+                    state.Stats.KnowledgeFailures =
+                        state.Stats.KnowledgeFailures + 1
+                end
 
                 RemoveLocalRecord(
                     state,
@@ -1378,7 +1456,8 @@ ZCAI.RegisterModule("evidence", {
             local removed, reason =
                 RemoveKnowledgeEvidence(
                     bot,
-                    record
+                    record,
+                    state
                 )
 
             if not removed then
@@ -1455,7 +1534,8 @@ ZCAI.RegisterModule("evidence", {
                 local success =
                     RemoveKnowledgeEvidence(
                         bot,
-                        record
+                        record,
+                        state
                     )
 
                 if not success then
@@ -1652,6 +1732,8 @@ ZCAI.RegisterModule("evidence", {
             output(
                 "[EVIDENCE] Capacity pruned: " ..
                 status.Stats.CapacityPruned ..
+                " | Knowledge already absent: " ..
+                tostring(status.Stats.KnowledgeAlreadyAbsent or 0) ..
                 " | Knowledge failures: " ..
                 status.Stats.KnowledgeFailures
             )
