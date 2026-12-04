@@ -57,7 +57,7 @@ ZCAI.RegisterModule("sandbox_social_perception", {
 
         local API = {}
 
-        API.Version = "0.1.0"
+        API.Version = "0.1.1"
 
         API.Settings = {
             MaximumGestureDistance = 1000,
@@ -973,6 +973,10 @@ ZCAI.RegisterModule("sandbox_social_perception", {
             return true
         end
 
+        -- Exposed for deterministic tests and diagnostics; callers should
+        -- only add a signal after an episode has been created.
+        API.AddSignalToEpisode = AddSignalToEpisode
+
         local function CreateEpisode(bot, state, speaker, event, now)
             local existingEntry = FindRecentInboundEntry(
                 bot,
@@ -1024,8 +1028,9 @@ ZCAI.RegisterModule("sandbox_social_perception", {
                 AdoptedExistingInteraction = existingEntry ~= nil
             }
 
-            AddSignalToEpisode(episode, entry, event)
-
+            -- RecordObservedEvent adds the triggering signal after this
+            -- constructor returns. Do not insert it here as well: doing so
+            -- makes the caller's first insertion look like a duplicate.
             API.Statistics.EpisodesCreated =
                 API.Statistics.EpisodesCreated + 1
 
@@ -1445,6 +1450,40 @@ ZCAI.RegisterModule("sandbox_social_perception", {
             )
 
             local now = CurTime()
+
+            local syntheticEpisode = {
+                ID = "synthetic_episode",
+                Signals = {}
+            }
+            local syntheticEntry = {}
+            local syntheticSignal = {
+                Channel = "gesture",
+                Type = "gesture",
+                Token = "wave",
+                Category = "social_greeting",
+                Meaning = "greeting",
+                At = now
+            }
+            local firstSignalAdded = API.AddSignalToEpisode(
+                syntheticEpisode,
+                syntheticEntry,
+                syntheticSignal
+            )
+            local duplicateSignalAdded = API.AddSignalToEpisode(
+                syntheticEpisode,
+                syntheticEntry,
+                syntheticSignal
+            )
+
+            Check(
+                "A new episode stores its first signal exactly once",
+                firstSignalAdded and
+                    not duplicateSignalAdded and
+                    #syntheticEpisode.Signals == 1 and
+                    #syntheticEntry.ObservedSignals == 1,
+                tostring(#syntheticEpisode.Signals) .. "/" ..
+                    tostring(#syntheticEntry.ObservedSignals)
+            )
 
             Check(
                 "Related outputs inside the episode window are merged",
