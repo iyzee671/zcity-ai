@@ -1554,6 +1554,7 @@ ZCAI.RegisterModule("sandbox_social_perception", {
             if social then
                 social.Episodes = {}
                 social.ProcessedEvents = {}
+                social.EventCursor = 1
                 social.LastObserved = nil
             end
         end
@@ -1563,6 +1564,7 @@ ZCAI.RegisterModule("sandbox_social_perception", {
             if social then
                 social.Episodes = {}
                 social.ProcessedEvents = {}
+                social.EventCursor = 1
             end
         end
 
