@@ -369,6 +369,8 @@ ZCAI.RegisterModule("audio_perception", {
 
                 RejectedByOcclusion = 0,
 
+                OccludedEvents = 0,
+
                 IgnoredSelfSounds = 0,
 
                 DuplicateEvents = 0,
@@ -849,6 +851,19 @@ ZCAI.RegisterModule("audio_perception", {
                     event.Volume
                 )
 
+            -- Reject clearly distant sounds before tracing. This keeps
+            -- the global event queue inexpensive when many unrelated
+            -- sounds are emitted around the map.
+
+            if distance > estimatedRange then
+                return false, "out_of_range", {
+                    Distance = distance,
+                    EstimatedRange = estimatedRange,
+                    EffectiveRange = estimatedRange,
+                    Occluded = false
+                }
+            end
+
             local occluded = false
 
             if options.SkipOcclusion ~= true then
@@ -1072,8 +1087,16 @@ ZCAI.RegisterModule("audio_perception", {
 
                 elseif evaluation == "out_of_range" then
 
-                    audio.Statistics.RejectedOutOfRange =
-                        audio.Statistics.RejectedOutOfRange + 1
+                    if istable(extra) and extra.Occluded then
+
+                        audio.Statistics.RejectedByOcclusion =
+                            audio.Statistics.RejectedByOcclusion + 1
+
+                    else
+
+                        audio.Statistics.RejectedOutOfRange =
+                            audio.Statistics.RejectedOutOfRange + 1
+                    end
 
                 end
 
@@ -1341,6 +1364,12 @@ ZCAI.RegisterModule("audio_perception", {
 
             stats.EventsHeard =
                 stats.EventsHeard + 1
+
+            if evaluation.Occluded then
+
+                stats.OccludedEvents =
+                    stats.OccludedEvents + 1
+            end
 
             stats.EvidenceAccepted =
                 stats.EvidenceAccepted + 1
@@ -1762,7 +1791,14 @@ ZCAI.RegisterModule("audio_perception", {
             output(
                 "[AUDIO] Out of range: " ..
                 tostring(stats.RejectedOutOfRange) ..
-                " | self sounds: " ..
+                " | rejected by obstruction: " ..
+                tostring(stats.RejectedByOcclusion) ..
+                " | heard through obstruction: " ..
+                tostring(stats.OccludedEvents)
+            )
+
+            output(
+                "[AUDIO] Self sounds: " ..
                 tostring(stats.IgnoredSelfSounds) ..
                 " | duplicates: " ..
                 tostring(stats.DuplicateEvents)
