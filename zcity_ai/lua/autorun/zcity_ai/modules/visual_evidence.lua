@@ -547,7 +547,8 @@ ZCAI.RegisterModule("visual_evidence", {
             entity,
             observation,
             contact,
-            now
+            now,
+            validationResult
         )
             if not IsValid(bot) or
                 not IsValid(entity) or
@@ -559,14 +560,19 @@ ZCAI.RegisterModule("visual_evidence", {
 
             now = tonumber(now) or CurTime()
 
-            local valid, validationResult =
-                API.ValidateObservation(
-                    bot,
-                    observation
-                )
+            if not isnumber(validationResult) then
 
-            if not valid then
-                return false, validationResult
+                local valid, reason =
+                    API.ValidateObservation(
+                        bot,
+                        observation
+                    )
+
+                if not valid then
+                    return false, reason
+                end
+
+                validationResult = reason
             end
 
             if not contact.ClaimID or
@@ -601,7 +607,8 @@ ZCAI.RegisterModule("visual_evidence", {
                     entity,
                     observation,
                     contact,
-                    now
+                    now,
+                    validationResult
                 )
 
             if not claimSuccess then
@@ -1042,13 +1049,16 @@ ZCAI.RegisterModule("visual_evidence", {
                 visual.Statistics.VisibleEntitiesEvaluated =
                     visual.Statistics.VisibleEntitiesEvaluated + 1
 
-                local valid, reason =
-                    API.ValidateObservation(
+                local accepted, reason =
+                    API.RecordVisualContact(
                         bot,
-                        observation
+                        state,
+                        entity,
+                        observation,
+                        now
                     )
 
-                if not valid then
+                if not accepted then
 
                     if reason == "outside_field_of_view" then
 
@@ -1060,17 +1070,7 @@ ZCAI.RegisterModule("visual_evidence", {
                         visual.Statistics.RejectedWithoutLineOfSight =
                             visual.Statistics.RejectedWithoutLineOfSight + 1
                     end
-
-                    continue
                 end
-
-                API.RecordVisualContact(
-                    bot,
-                    state,
-                    entity,
-                    observation,
-                    now
-                )
             end
 
             API.PruneContacts(
