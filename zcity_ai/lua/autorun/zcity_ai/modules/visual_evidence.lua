@@ -583,7 +583,9 @@ ZCAI.RegisterModule("visual_evidence", {
                 0.1
             )
 
-            if now - contact.LastAttemptAt < retryInterval then
+            if contact.LastAttemptAt and
+                now - contact.LastAttemptAt < retryInterval then
+
                 return false, "retry_cooldown"
             end
 
@@ -798,7 +800,7 @@ ZCAI.RegisterModule("visual_evidence", {
 
             contact.EpisodeStartedAt = now
 
-            contact.LastAttemptAt = 0
+            contact.LastAttemptAt = nil
 
             contact.EvidenceAccepted = false
 
