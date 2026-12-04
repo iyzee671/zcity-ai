@@ -565,6 +565,7 @@ ZCAI.RegisterModule("sandbox_social_perception", {
                 Schema = 1,
                 Episodes = {},
                 ProcessedEvents = {},
+                EventCursor = 1,
                 LastObserved = nil,
                 Statistics = {
                     EventsObserved = 0,
@@ -591,6 +592,9 @@ ZCAI.RegisterModule("sandbox_social_perception", {
             social.Episodes = istable(social.Episodes) and social.Episodes or {}
             social.ProcessedEvents = istable(social.ProcessedEvents) and
                 social.ProcessedEvents or {}
+            social.EventCursor = math.max(1, math.floor(
+                tonumber(social.EventCursor) or 1
+            ))
             social.Statistics = istable(social.Statistics) and
                 social.Statistics or {}
 
@@ -1128,11 +1132,33 @@ ZCAI.RegisterModule("sandbox_social_perception", {
 
             PrunePerBotState(social, now)
 
-            local processedThisThink = 0
+            local eventCount = #API.Events
+            if eventCount == 0 then
+                social.EventCursor = 1
+                return social
+            end
 
-            for _, event in ipairs(API.Events) do
-                if processedThisThink >= API.Settings.MaximumEventsPerThink then
-                    break
+            local index = social.EventCursor
+            if index < 1 or index > eventCount then
+                index = 1
+            end
+
+            local examined = 0
+            local examinationLimit = math.min(
+                API.Settings.MaximumEventsPerThink,
+                eventCount
+            )
+
+            -- Each bot advances independently through the shared candidate
+            -- queue. An event it cannot currently perceive does not block
+            -- later candidates from being evaluated on subsequent Thinks.
+            while examined < examinationLimit do
+                local event = API.Events[index]
+                examined = examined + 1
+
+                index = index + 1
+                if index > #API.Events then
+                    index = 1
                 end
 
                 if not istable(event) or
@@ -1187,10 +1213,10 @@ ZCAI.RegisterModule("sandbox_social_perception", {
                     -- familiarity write failed or the signal was already
                     -- merged into the episode.
                     social.ProcessedEvents[event.ID] = now
-                    processedThisThink = processedThisThink + 1
                 end
             end
 
+            social.EventCursor = index
             return social
         end
 
@@ -1482,14 +1508,34 @@ ZCAI.RegisterModule("sandbox_social_perception", {
                 "Gesture visibility, per-bot hearing, and private familiarity are available."
             )
 
-            local hookTable = hook.GetTable() or {}
+            Check(
+                "Default and context phrase catalogs are populated",
+                API.PhraseCatalogCounts.Default > 0 and
+                    API.PhraseCatalogCounts.Context > 0,
+                tostring(API.PhraseCatalogCounts.Default) .. "/" ..
+                    tostring(API.PhraseCatalogCounts.Context)
+            )
 
             Check(
-                "Native gesture, phrase, and Z-Manip observers are installed",
+                "Event queue and per-bot processing budgets are bounded",
+                API.Settings.MaximumQueuedEvents > 0 and
+                    API.Settings.MaximumEventsPerThink > 0 and
+                    API.Settings.MaximumEventsPerThink <= API.Settings.MaximumQueuedEvents,
+                tostring(API.Settings.MaximumEventsPerThink) .. "/" ..
+                    tostring(API.Settings.MaximumQueuedEvents)
+            )
+
+            local hookTable = hook.GetTable() or {}
+            local socialSignals = framework.SandboxSocialSignals
+
+            Check(
+                "Native gesture, phrase, and Z-Manip forwarding observers are installed",
                 istable(hookTable.PlayerStartTaunt) and
                     istable(hookTable.EntityEmitSound) and
-                    istable(hookTable.ZCAI_ZManipGesture),
-                "PlayerStartTaunt, EntityEmitSound, and ZCAI_ZManipGesture."
+                    istable(hookTable.ZCAI_ZManipGesture) and
+                    istable(socialSignals) and
+                    socialSignals.ZManipObserverInstalled == true,
+                "PlayerStartTaunt, EntityEmitSound, and the active Z-Manip forwarding bridge."
             )
 
             return result
