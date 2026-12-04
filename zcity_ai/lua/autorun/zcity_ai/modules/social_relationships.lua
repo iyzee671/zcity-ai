@@ -312,7 +312,12 @@ ZCAI.RegisterModule("social_relationships", {
             local otherSocial = istable(otherState) and API.EnsureState(otherObserver, otherState) or nil
 
             local previousRelationships = table.Copy(observerSocial.Relationships)
+            local previousStatistics = table.Copy(observerSocial.Statistics)
+            local previousLastPruneAt = observerSocial.LastPruneAt
+
             local previousOtherRelationships = otherSocial and table.Copy(otherSocial.Relationships) or nil
+            local previousOtherStatistics = otherSocial and table.Copy(otherSocial.Statistics) or nil
+            local previousOtherLastPruneAt = otherSocial and otherSocial.LastPruneAt or nil
 
             local defaultBefore = API.GetDisposition(observer, target)
             local otherBefore = IsValid(otherObserver) and
@@ -372,8 +377,13 @@ ZCAI.RegisterModule("social_relationships", {
             -- Restore complete relationship tables so the test cannot alter
             -- any real opinions the bots had before it ran.
             observerSocial.Relationships = previousRelationships
+            observerSocial.Statistics = previousStatistics
+            observerSocial.LastPruneAt = previousLastPruneAt
+
             if otherSocial and previousOtherRelationships then
                 otherSocial.Relationships = previousOtherRelationships
+                otherSocial.Statistics = previousOtherStatistics
+                otherSocial.LastPruneAt = previousOtherLastPruneAt
             end
 
             return result
