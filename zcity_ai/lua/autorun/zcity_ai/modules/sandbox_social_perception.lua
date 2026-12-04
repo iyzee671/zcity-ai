@@ -115,6 +115,8 @@ ZCAI.RegisterModule("sandbox_social_perception", {
             local normalized = string.lower(string.Trim(value))
             normalized = string.gsub(normalized, "\\", "/")
             normalized = string.gsub(normalized, "^%*+", "")
+            normalized = string.gsub(normalized, "^sound/", "")
+            normalized = string.gsub(normalized, "^%./+", "")
             normalized = string.gsub(normalized, "^%s+", "")
             normalized = string.gsub(normalized, "%s+$", "")
 
@@ -1354,11 +1356,18 @@ ZCAI.RegisterModule("sandbox_social_perception", {
                 "vo/npc/male01/hi01.wav"
             )
 
+            local prefixedGreeting = API.ClassifyPhraseSound(
+                "sound/vo/npc/male01/hi01.wav"
+            )
+
             Check(
                 "Random default greeting voice assets are identified",
                 istable(greetingPhrase) and
-                    greetingPhrase.Meaning == "greeting",
-                greetingPhrase and greetingPhrase.Meaning or "not classified"
+                    greetingPhrase.Meaning == "greeting" and
+                    istable(prefixedGreeting) and
+                    prefixedGreeting.Meaning == "greeting",
+                tostring(greetingPhrase and greetingPhrase.Meaning) .. "/" ..
+                    tostring(prefixedGreeting and prefixedGreeting.Meaning)
             )
 
             local questionPhrase = API.ClassifyPhraseSound(
