@@ -4,7 +4,7 @@
 
 The project is being developed around a modular, game-aware architecture: bots perceive the world, maintain their own memories, form beliefs from evidence, evaluate possible actions, and use a navigation system to move through the map. Gamemode-specific knowledge and behavior are kept separate from the generic AI systems wherever possible.
 
-> **Development status: experimental / work in progress.** The framework, fake-client lifecycle, navigation, perception, memory, generic knowledge, evidence intake, and per-bot cross-modal processing are implemented. The first Sandbox social behavior has been validated in-game: bots can select a visible neutral player, approach, wave, and say "hi". A separate one-shot conversation layer schedules a random phrase and a Z-City thumb-up gesture after that greeting; its live diagnostics show successful follow-ups. A new inbound social-signal layer recognizes directed human waves, identifiable “hi” voice assets, and Z-City thumb-up gestures, then queues a context-checked response. A separate familiarity module now records per-bot contact history, interaction counts, response annotations, and recency-decayed familiarity scores. Inbound responses and familiarity values still need live in-game validation. Automatic friendship, trust/reputation learning, hostility inference, invitations, teams, autonomous combat, and complete support for the other registered modes are not implemented.
+> **Development status: experimental / work in progress.** The framework, fake-client lifecycle, navigation, perception, memory, generic knowledge, evidence intake, and per-bot cross-modal processing are implemented. The first Sandbox social behavior has been validated in-game: bots can select a visible neutral player, approach, wave, and say "hi". A separate one-shot conversation layer schedules a random phrase and a Z-City thumb-up gesture after that greeting; its live diagnostics show successful follow-ups. A narrow inbound social-signal layer recognizes directed human waves, identifiable “hi” voice assets, and Z-City thumb-up gestures, then queues a context-checked response. A broader social-perception observer now classifies the actual randomized gesture-wheel outputs and builds a phrase-asset catalog from Z-City's default and context phrase banks. Each bot validates those events against its own visual or audio observations and merges nearby cues into one private familiarity episode. The observer is implemented but still requires live in-game validation. A separate familiarity module records per-bot contact history, interaction counts, response annotations, and recency-decayed familiarity scores. Inbound responses and familiarity values still need live in-game validation. Automatic friendship, trust/reputation learning, hostility inference, invitations, teams, autonomous combat, and complete support for the other registered modes are not implemented.
 
 ---
 
@@ -109,6 +109,7 @@ The addon itself is in the **zcity_ai/** directory at the repository root.
   - **sandbox_cognition.lua** — per-bot Sandbox needs, social goal generation, approach planning, and greeting action.
   - **sandbox_conversation.lua** — delayed one-shot phrase and gesture follow-ups after greetings.
   - **sandbox_social_signals.lua** — per-bot recognition of directed human waves, “hi” voice assets, and Z-Manip thumb-up gestures, with cooldown-protected replies.
+  - **sandbox_social_perception.lua** — per-bot recognition of randomized Z-City act/Z-Manip gestures and phrase assets, validated against that bot’s visibility or hearing and merged into familiarity episodes without inferring intent.
   - **sandbox_familiarity.lua** — per-bot social contact history, event counts, reply annotations, recency decay, and familiarity diagnostics.
   - **evidence.lua** — generic evidence intake and routing.
   - **visual_evidence.lua** — line-of-sight and field-of-view validated visual-observation evidence producer.
@@ -157,6 +158,9 @@ Run these commands from the server console after the addon has loaded:
 - **zcity_ai_sandbox_conversation** — inspect pending and completed post-greeting interactions.
 - **zcity_ai_sandbox_social_signals_test** — test recognized signal categories, phrase filtering, cooldown boundaries, observer dependencies, and per-bot isolation.
 - **zcity_ai_sandbox_social_signals** — inspect inbound signals and bot responses.
+- **zcity_ai_sandbox_social_perception_test** — test randomized gesture/phrase classification, per-bot visual/audio validation dependencies, episode merging and state isolation.
+- **zcity_ai_sandbox_social_perception** — inspect recently observed social expressions and per-bot familiarity episodes.
+- **zcity_ai_sandbox_social_perception_rebuild** — rebuild the Z-City default/context phrase asset catalog.
 - **zcity_ai_sandbox_familiarity_test** — test familiarity scoring, recency decay, bounded levels, contact recording, reply annotation, and per-bot isolation.
 - **zcity_ai_sandbox_familiarity** — inspect each bot’s remembered contacts and familiarity levels.
 
@@ -216,6 +220,9 @@ Commands are server-side. Commands that check authorization must be run from the
 | zcity_ai_sandbox_conversation_test | Tests greeting detection, cooldown timing, communication dependencies, and per-bot isolation. |
 | zcity_ai_sandbox_social_signals | Reports inbound waves, greeting voice assets, thumb-up gestures, pending replies, and response statistics. |
 | zcity_ai_sandbox_social_signals_test | Runs 14 checks for wave/phrase/gesture classification, false-positive rejection, response cooldowns, deferred phrase/gesture readiness, observers, and per-bot isolation. |
+| zcity_ai_sandbox_social_perception | Reports recently observed randomized Z-City social expressions and per-bot familiarity episodes. |
+| zcity_ai_sandbox_social_perception_test | Tests wheel gesture/phrase classification, per-bot visual/audio validation dependencies, episode merging, and isolation. |
+| zcity_ai_sandbox_social_perception_rebuild | Rebuilds the default and context phrase asset catalog from Z-City's live phrase tables. |
 | zcity_ai_sandbox_familiarity | Reports remembered contacts, familiarity scores/levels, interaction direction, replies, and retention. |
 | zcity_ai_sandbox_familiarity_test | Tests unknown defaults, repeated-interaction growth, recency decay, score bounds, inbound/outbound recording, response annotation, state isolation, and separation from disposition. |
 | zcity_ai_communication | Reports Z-City phrase/gesture capabilities and bridge statistics, including random phrase playback. |
@@ -355,6 +362,9 @@ The utility-based decision framework is present. Homicide's early social actions
 - [x] Validate the delayed phrase and thumb-up follow-up through live server diagnostics (10/10 attempted follow-ups completed in the reported test session).
 - [x] Implement per-bot inbound recognition for directed human wave gestures, “hi” voice assets, and Z-Manip thumb-up gestures.
 - [ ] Validate inbound social-signal detection and bot replies in-game with managed fakeclients. Cooldown-aware deferral is implemented so valid greetings wait for the required phrase and gesture channels.
+- [x] Recognize the actual randomized Z-City gesture-wheel outputs and classify phrase assets from the default/context voice banks; preserve unknown expressions without inventing intent.
+- [x] Validate each gesture against per-bot visual observation and each phrase against per-bot audio perception; merge nearby outputs into one familiarity episode.
+- [ ] Validate randomized wheel recognition and gesture/phrase episode merging in-game.
 - [x] Add per-bot familiarity memory for accepted incoming greetings/gestures and autonomous outbound greetings.
 - [x] Track interaction direction, event type, bounded contact history, reply annotations, and recency-decayed familiarity without changing disposition.
 - [ ] Validate repeated interactions, familiarity growth/decay, and independent memories across multiple bots in-game.
