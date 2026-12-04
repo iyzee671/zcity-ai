@@ -103,6 +103,11 @@ ZCAI.RegisterModule("sandbox_conversation", {
                 anyPlayed == true
         end
 
+        function API.IsValidGreetingTarget(greeting)
+            local target = istable(greeting) and greeting.Target or nil
+            return IsValid(target) and target:IsPlayer()
+        end
+
         function API.IsFollowUpDue(now, dueAt, expiresAt)
             now = tonumber(now)
             dueAt = tonumber(dueAt)
@@ -167,10 +172,11 @@ ZCAI.RegisterModule("sandbox_conversation", {
             API.Statistics.GreetingsObserved =
                 API.Statistics.GreetingsObserved + 1
 
-            local target = greeting.Target
-            if not IsValid(target) or not target:IsPlayer() then
+            if not API.IsValidGreetingTarget(greeting) then
                 return
             end
+
+            local target = greeting.Target
 
             local nowTime = now or CurTime()
             local delay = math.Rand(
@@ -374,10 +380,11 @@ ZCAI.RegisterModule("sandbox_conversation", {
             )
 
             Check(
-                "Greeting event exposes a target entity",
-                istable(framework.SandboxCognition) and
-                    isfunction(framework.SandboxCognition.EnsureState),
-                "The cognitive core publishes greeting events with their target."
+                "Greeting event requires a valid player target",
+                IsValid(firstBot) and
+                    API.IsValidGreetingTarget({Target = firstBot}) and
+                    not API.IsValidGreetingTarget({}),
+                "A player entity is required; missing targets are rejected."
             )
 
             return result
@@ -415,8 +422,12 @@ ZCAI.RegisterModule("sandbox_conversation", {
                 Log("Bot: " .. bot:Nick())
                 Log("Pending: " .. tostring(status.Pending))
                 Log("Pending target: " .. tostring(status.PendingTarget or "none"))
-                Log("Last follow-up: " .. tostring(status.LastFollowUp and
-                    status.LastFollowUp.AnyPlayed or "none"))
+                local lastFollowUpState = "none"
+                if status.LastFollowUp then
+                    lastFollowUpState = status.LastFollowUp.AnyPlayed and "played" or "failed"
+                end
+
+                Log("Last follow-up: " .. lastFollowUpState)
 
                 if status.LastFollowUp then
                     Log("Phrase: " .. tostring(status.LastFollowUp.PhrasePlayed) ..
