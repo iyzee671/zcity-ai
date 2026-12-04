@@ -210,7 +210,7 @@ Commands are server-side. Commands that check authorization must be run from the
 | zcity_ai_sandbox_conversation | Reports per-bot pending and completed follow-up interactions. |
 | zcity_ai_sandbox_conversation_test | Tests greeting detection, cooldown timing, communication dependencies, and per-bot isolation. |
 | zcity_ai_sandbox_social_signals | Reports inbound waves, greeting voice assets, thumb-up gestures, pending replies, and response statistics. |
-| zcity_ai_sandbox_social_signals_test | Tests signal classification, false-positive rejection, cooldowns, observers, and per-bot isolation. |
+| zcity_ai_sandbox_social_signals_test | Runs 14 checks for wave/phrase/gesture classification, false-positive rejection, response cooldowns, deferred phrase/gesture readiness, observers, and per-bot isolation. |
 | zcity_ai_communication | Reports Z-City phrase/gesture capabilities and bridge statistics, including random phrase playback. |
 
 ### Homicide diagnostics
@@ -347,7 +347,7 @@ The utility-based decision framework is present. Homicide's early social actions
 - [x] Implement one delayed random phrase and thumb-up gesture after a successful greeting.
 - [x] Validate the delayed phrase and thumb-up follow-up through live server diagnostics (10/10 attempted follow-ups completed in the reported test session).
 - [x] Implement per-bot inbound recognition for directed human wave gestures, “hi” voice assets, and Z-Manip thumb-up gestures.
-- [ ] Validate inbound social-signal detection and bot replies in-game with managed fakeclients.
+- [ ] Validate inbound social-signal detection and bot replies in-game with managed fakeclients. Cooldown-aware deferral is now implemented so a valid greeting waits for the required phrase and gesture channels instead of being consumed while either is cooling down.
 - [ ] Build generic idle, explore, follow, move-to, investigate, and regroup actions.
 - [ ] Add generic threat assessment and flee/retreat behavior.
 - [ ] Add context-aware action interruption and recovery.
