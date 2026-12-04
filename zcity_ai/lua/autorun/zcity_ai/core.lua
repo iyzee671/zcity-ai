@@ -1256,7 +1256,7 @@ function ZCAI.BuildContext(bot, state)
                 context.Game.RoundState = info.RoundState
             end
 
-            if context.Game.RoundActive == nil then
+            if context.AdapterID == nil or context.Game.RoundActive == nil then
                 context.Game.RoundActive = info.RoundActive
             end
 
