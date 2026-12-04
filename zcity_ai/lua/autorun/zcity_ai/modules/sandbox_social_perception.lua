@@ -475,10 +475,14 @@ ZCAI.RegisterModule("sandbox_social_perception", {
 
             -- Pain variants are chosen from local server-side tables in
             -- sv_phrases.lua, so they cannot be enumerated from phrases.
-            if string.match(
-                normalized,
-                "^vo/npc/(male|female)01/(moan|pain|ow)%d+%.wav$"
-            ) then
+            local isPainAsset =
+                string.match(normalized, "^vo/npc/male01/moan%d+%.wav$") or
+                string.match(normalized, "^vo/npc/female01/moan%d+%.wav$") or
+                string.match(normalized, "^vo/npc/male01/pain%d+%.wav$") or
+                string.match(normalized, "^vo/npc/female01/pain%d+%.wav$") or
+                string.match(normalized, "^vo/npc/female01/ow%d+%.wav$")
+
+            if isPainAsset then
                 return {
                     Type = "phrase",
                     Category = "pain_vocalization",
@@ -815,6 +819,12 @@ ZCAI.RegisterModule("sandbox_social_perception", {
                 local createdAt = tonumber(heard.CreatedAt) or 0
                 if now - createdAt > API.Settings.MaximumEventAge then
                     break
+                end
+
+                -- Match this sound instance, not an older replay of the same
+                -- asset from the same player.
+                if math.abs(createdAt - event.At) > 0.75 then
+                    continue
                 end
 
                 local sameEmitter =
@@ -1163,17 +1173,18 @@ ZCAI.RegisterModule("sandbox_social_perception", {
                 )
 
                 if observed then
-                    local recorded = RecordObservedEvent(
+                    RecordObservedEvent(
                         bot,
                         state,
                         event,
                         now
                     )
 
-                    if recorded then
-                        social.ProcessedEvents[event.ID] = now
-                    end
-
+                    -- Once this observer has evaluated the event against its
+                    -- own modality, do not retry it every Think if the
+                    -- familiarity write failed or the signal was already
+                    -- merged into the episode.
+                    social.ProcessedEvents[event.ID] = now
                     processedThisThink = processedThisThink + 1
                 end
             end
