@@ -1,6 +1,6 @@
 --[[
     ZCAI - Sandbox Cognitive Core
-    Version: 0.1.2
+    Version: 0.1.3
 
     First active Sandbox brain milestone.
 
@@ -30,6 +30,7 @@ ZCAI.RegisterModule("sandbox_cognition", {
         "perception",
         "locomotion",
         "social_relationships",
+        "sandbox_familiarity",
         "decision_making",
         "zcity_communication"
     },
@@ -41,6 +42,7 @@ ZCAI.RegisterModule("sandbox_cognition", {
         local Perception = framework.Perception
         local Locomotion = framework.Locomotion
         local Social = framework.SocialRelationships
+        local Familiarity = framework.SandboxFamiliarity
         local Communication = framework.ZCityCommunication
 
         if not istable(Decision) or
@@ -48,6 +50,8 @@ ZCAI.RegisterModule("sandbox_cognition", {
             not istable(Perception) or
             not istable(Locomotion) or
             not istable(Social) or
+            not istable(Familiarity) or
+            not isfunction(Familiarity.RecordInteraction) or
             not istable(Communication) then
 
             framework.Log("[SANDBOX BRAIN] Required dependency API unavailable.")
@@ -56,7 +60,7 @@ ZCAI.RegisterModule("sandbox_cognition", {
 
         local API = {}
 
-        API.Version = "0.1.2"
+        API.Version = "0.1.3"
         API.ActionID = "sandbox_socialize"
 
         API.Settings = {
@@ -658,6 +662,19 @@ ZCAI.RegisterModule("sandbox_cognition", {
                         GesturePlayed = result.GesturePlayed,
                         PhrasePlayed = result.PhrasePlayed
                     }
+
+                    Familiarity.RecordInteraction(
+                        bot,
+                        state,
+                        target,
+                        {
+                            Direction = "outbound",
+                            Kind = "greeting",
+                            Channel = "phrase_gesture",
+                            Result = "played"
+                        },
+                        CurTime()
+                    )
 
                     FinishGoal(bot, state, brain, "greeted", true)
                 else
