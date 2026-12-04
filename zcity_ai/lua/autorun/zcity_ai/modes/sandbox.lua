@@ -142,12 +142,12 @@ ZCAI.RegisterMode("sandbox", {
         local sandbox = self:EnsureBotState(bot, state)
         if not sandbox then return end
 
-        sandbox.BotThinkCount = (sandbox.BotThinkCount or 0) + 1
-        sandbox.LastThinkAt = CurTime()
-
         local cognition = ZCAI.SandboxCognition
         if istable(cognition) and isfunction(cognition.OnModeThink) then
             cognition.OnModeThink(bot, state, context)
+        else
+            sandbox.BotThinkCount = (sandbox.BotThinkCount or 0) + 1
+            sandbox.LastThinkAt = CurTime()
         end
     end,
 
