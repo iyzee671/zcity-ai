@@ -41,7 +41,8 @@ This table describes the state of the project, not a promise that every feature 
 | Generic memory | Implemented and tested | Stores per-bot entity observations and generic facts, including timestamps, confidence/source metadata, expiry, and pruning. |
 | Generic knowledge and beliefs | Implemented and tested | Stores claims, supporting and contradicting evidence, confidence values, expiry, and memory snapshots. Its synthetic self-test passed 60/60 checks across four managed bots. |
 | Generic evidence intake | Implemented; in-game validation pending | Registers evidence sources, accepts evidence for existing claims, deduplicates events, tracks provenance, and supports expiry and withdrawal. |
-| Visual evidence producer | Implemented in the repository; in-game validation pending | Consumes completed perception scans, validates line of sight and field of view, creates short-lived observation claims, and submits deduplicated evidence. |
+| Visual evidence producer | Implemented and live-tested | Consumes completed perception scans, validates line of sight and field of view, creates short-lived observation claims, and submits deduplicated evidence. |
+| Audio perception producer | Implemented; live validation pending | Captures server sound events, estimates per-bot direction and relative range, applies a conservative obstruction penalty, and submits short-lived audio evidence. |
 | Utility-based decision system | Early implementation | Registers actions, checks eligibility, evaluates utility, selects actions, and manages action transitions. |
 | Homicide behavior | Early implementation | Social positioning and investigation actions are active. Autonomous combat is disabled. |
 | Homicide-specific knowledge | Implemented as a separate specialized system | Tracks role-related knowledge, suspicion, player information, and carefully verified witnessed attacks and kills. |
@@ -51,7 +52,7 @@ This table describes the state of the project, not a promise that every feature 
 ### Important current limitations
 
 - **No autonomous combat.** Bots do not currently run a complete attack, aim, reload, weapon-selection, or tactical combat loop.
-- **Evidence-source coverage is incomplete.** A generic visual-observation producer now connects perception to evidence and knowledge, but it still needs live in-game validation. Audio, damage, death, and interaction producers are planned, not implemented.
+- **Evidence-source coverage is incomplete.** Visual observation has passed live in-game checks. A generic audio producer is implemented but still needs live validation and tuning. Damage, death, and interaction producers are not implemented.
 - **Mode registration is not mode completion.** A mode definition being present does not mean bots can fully play that mode.
 - **Knowledge is per bot.** The generic system does not give every bot a shared omniscient view of the server. Homicide-specific knowledge remains separate from generic knowledge.
 - **Homicide is the first behavior target, not a finished game mode implementation.**
@@ -70,7 +71,7 @@ ZCAI is split into four main layers:
 ### High-level information flow
 
 - The **Z-City adapter** supplies game and actor context, such as the active mode, round state, roles, teams, relationships, and available capabilities.
-- **Perception** observes entities and submits visible observations to each bot's **memory**. The separate **visual evidence producer** consumes completed scans, checks line of sight and the bot's view cone, then creates a short-lived claim and submits one evidence event per contact episode.
+- **Perception** observes entities and submits visible observations to each bot's **memory**. The separate **visual evidence producer** consumes completed scans, checks line of sight and the bot's view cone, then creates a short-lived claim and submits one evidence event per contact episode. **Audio perception** independently evaluates server sound events for each bot, estimates direction and range, and submits a short-lived audio claim and evidence record.
 - **Evidence sources** will submit specific events through the generic evidence API. The evidence layer validates and deduplicates those events before passing them to **knowledge**.
 - **Knowledge** maintains claims and confidence based on supporting and contradicting evidence.
 - The framework builds a standardized **context** from the adapter and the bot's own state.
@@ -93,6 +94,7 @@ The addon itself is in the **zcity_ai/** directory at the repository root.
   - **decision_making.lua** — utility-based action selection.
   - **evidence.lua** — generic evidence intake and routing.
   - **visual_evidence.lua** — line-of-sight and field-of-view validated visual-observation evidence producer.
+  - **audio_perception.lua** — per-bot spatial sound evaluation, memory integration, and audio evidence producer.
   - **framework_diagnostics.lua** — framework and context diagnostics.
   - **gamemode_awareness.lua** — Z-City mode, round, role, team, relationship, and objective awareness.
   - **homicide_behavior.lua** — early Homicide actions.
@@ -173,6 +175,8 @@ Commands are server-side. Commands that check authorization must be run from the
 | zcity_ai_evidence_test | Runs the evidence API checks and cleanup-ordering regression test. |
 | zcity_ai_visual_evidence | Reports visual contact tracking and visual evidence statistics. |
 | zcity_ai_visual_evidence_test | Runs an end-to-end claim, submission, deduplication, withdrawal, and cleanup test. |
+| zcity_ai_audio_perception | Reports sound-event queue, per-bot hearing statistics, and the latest audio observation. |
+| zcity_ai_audio_perception_test | Runs a synthetic end-to-end audio evaluation, memory, knowledge, evidence, deduplication, and cleanup test. |
 
 ### Homicide diagnostics
 
@@ -272,13 +276,14 @@ Legend: **Complete** means implemented and tested to the current milestone; **In
 
 ### Phase 5 — Live evidence sources
 
-**Status: In progress — visual source implemented, in-game validation pending**
+**Status: In progress — visual source live-tested; audio source implemented, in-game validation pending**
 
 Connect real game events to the generic evidence intake layer. Each producer must apply its own validity checks and submit evidence only for claims that the event can reasonably support.
 
 - [x] **Visual observation:** submit short-lived evidence for new visual-contact episodes, gated by line of sight and the bot's view cone. Consecutive scans do not create duplicate evidence.
-- [ ] Validate visual-observation claims and event statistics in a live server session.
-- [ ] **Audio perception:** identify sound events, estimate direction/range where possible, and preserve uncertainty.
+- [x] Validate visual-observation claims and event statistics in a live server session.
+- [x] **Audio perception implementation:** capture spatial sound events, evaluate audibility independently per bot, estimate direction and relative range, apply an obstruction penalty, and submit short-lived evidence.
+- [ ] Validate audio event capture, sound-name classification, range estimates, and evidence statistics in a live server session.
 - [ ] **Damage events:** distinguish damage attempted from damage actually taken; validate attacker, victim, and observer context.
 - [ ] **Death events:** record what a bot could actually observe and separate direct observation from inference.
 - [ ] **Interactions:** record witnessed weapon changes, item use, doors, pickups, and other relevant interactions.
