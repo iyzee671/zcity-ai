@@ -4,7 +4,7 @@
 
 The project is being developed around a modular, game-aware architecture: bots perceive the world, maintain their own memories, form beliefs from evidence, evaluate possible actions, and use a navigation system to move through the map. Gamemode-specific knowledge and behavior are kept separate from the generic AI systems wherever possible.
 
-> **Development status: experimental / work in progress.** The framework, fake-client lifecycle, navigation, perception, memory, generic knowledge, evidence intake, and per-bot cross-modal processing are implemented. The first Sandbox social behavior has been validated in-game: bots can select a visible neutral player, approach, wave, and say "hi". A separate one-shot conversation layer schedules a random phrase and a Z-City thumb-up gesture after that greeting; its live diagnostics show successful follow-ups. A new inbound social-signal layer now recognizes directed human waves, identifiable “hi” voice assets, and Z-City thumb-up gestures, then queues a context-checked response. That reciprocal behavior still needs live in-game validation. Friendship learning, hostility inference, invitations, teams, autonomous combat, and complete support for the other registered modes are not implemented.
+> **Development status: experimental / work in progress.** The framework, fake-client lifecycle, navigation, perception, memory, generic knowledge, evidence intake, and per-bot cross-modal processing are implemented. The first Sandbox social behavior has been validated in-game: bots can select a visible neutral player, approach, wave, and say "hi". A separate one-shot conversation layer schedules a random phrase and a Z-City thumb-up gesture after that greeting; its live diagnostics show successful follow-ups. A new inbound social-signal layer recognizes directed human waves, identifiable “hi” voice assets, and Z-City thumb-up gestures, then queues a context-checked response. A separate familiarity module now records per-bot contact history, interaction counts, response annotations, and recency-decayed familiarity scores. Inbound responses and familiarity values still need live in-game validation. Automatic friendship, trust/reputation learning, hostility inference, invitations, teams, autonomous combat, and complete support for the other registered modes are not implemented.
 
 ---
 
@@ -37,7 +37,8 @@ This table describes the state of the project, not a promise that every feature 
 | Generic framework core | Implemented | Shared configuration, standardized bot state, context construction, lifecycle tracking, and context-provider interfaces. |
 | Z-City adapter | Implemented and tested | Connects the generic framework to Z-City round, role, team, relationship, and objective information. |
 | Sandbox behavior profile | First cognitive milestone implemented | Activates for stock Garry's Mod Sandbox, starts bots neutral, and runs a mode Think callback. The generic decision system can select a social-approach goal from each bot's own visible-player observations. |
-| Social relationships | Foundation implemented | Stores per-bot neutral, ally/friendly, and enemy/hostile dispositions with optional expiry. Automatic trust, friendship development, hostility inference, invitations, and teams are not implemented yet. |
+| Social relationships | Foundation implemented | Stores per-bot neutral, ally/friendly, and enemy/hostile dispositions with optional expiry. Disposition remains separate from familiarity; automatic trust, friendship development, hostility inference, invitations, and teams are not implemented yet. |
+| Sandbox familiarity memory | Implemented; live validation pending | Remembers each bot’s own inbound and outbound contact history per player, counts distinct interaction events, annotates replies, and calculates a recency-decayed familiarity score. Memory is session-scoped, bounded, and does not change disposition. |
 | Fake-client management | Implemented and tested | Creates and manages bots, tracks lifecycle events, handles deaths and Z-City ragdoll/fake recovery, and leaves subsequent spawning to the gamemode lifecycle. |
 | Navigation and locomotion | Implemented; foundational system considered stable | A* navmesh routing, waypoint following, hull traces, route smoothing, obstacle detours, stuck detection, repathing, and debug visualization. |
 | Perception | Implemented | Scans nearby entities, classifies them, performs line-of-sight checks, and maintains visible and nearby entity information. |
@@ -51,7 +52,7 @@ This table describes the state of the project, not a promise that every feature 
 | Z-City social communication bridge | Initial greeting validated in-game | Provides fakeclient-safe phrase playback and gesture execution using Z-City phrase tables, validation hooks, DoAnimationEvent, and hg.RunZManipAnim. Random phrase playback mirrors the normal hg_phrase selection path; custom hand gestures use the same hg.RunZManipAnim dispatcher as hg_hand_gesture. |
 | Sandbox cognitive core | Initial approach and greeting validated in-game | Tracks per-bot social need, selects visible neutral/ally players, requests a standoff navigation route, and performs a one-time wave/“hi” greeting. Per-bot greeting success/failure counters and last-result diagnostics are included. | 
 | Sandbox conversation layer | Implemented; server diagnostics passed | Observes a successful greeting, waits for gesture/phrase cooldowns, verifies the same target remains visible and nearby, then performs one random phrase plus a thumb-up gesture. Live diagnostics show 10/10 attempted follow-ups completed in the reported test session. |
-| Sandbox social signal perception | Implemented; inbound validation pending | Recognizes only directed human wave gestures, identifiable hi voice assets, and custom Z-City thumb-up gestures. Signals are evaluated per bot using that bot’s visible-player observations, direction checks, relationship disposition, and cooldowns. Greeting signals trigger a wave/hi reply; thumb-up signals trigger a thumb-up reply. |
+| Sandbox social signal perception | Implemented; inbound validation pending | Recognizes only directed human wave gestures, identifiable hi voice assets, and custom Z-City thumb-up gestures. Signals are evaluated per bot using that bot’s visible-player observations, direction checks, relationship disposition, and cooldowns. Accepted signals are recorded in the receiving bot’s private familiarity memory. Greeting signals trigger a wave/hi reply; thumb-up signals trigger a thumb-up reply. |
 | Homicide behavior | Early implementation | Social positioning and investigation actions are active. Autonomous combat is disabled. |
 | Homicide-specific knowledge | Implemented as a separate specialized system | Tracks role-related knowledge, suspicion, player information, and carefully verified witnessed attacks and kills. |
 | Combat | Inspection/profile foundation only | Inspects weapons and exposes shared combat information. Autonomous combat execution is disabled. |
@@ -63,7 +64,7 @@ This table describes the state of the project, not a promise that every feature 
 - **Evidence-source coverage is incomplete.** Visual observation has passed live in-game checks. Audio capture and per-bot processing have been exercised in-game; range and sound classification still need tuning. Cross-modal association is newly implemented and awaits in-game validation. Damage, death, and interaction producers are not implemented.
 - **Mode registration is not mode completion.** A mode definition being present does not mean bots can fully play that mode.
 - **Knowledge is per bot.** The generic system does not give every bot a shared omniscient view of the server. Homicide-specific knowledge remains separate from generic knowledge.
-- **Sandbox social intelligence is moving into reciprocal interaction.** The approach, wave, and “hi” greeting have been validated in-game, and the one-shot phrase/thumb-up continuation has passed live server diagnostics. Inbound recognition for human waves, explicit “hi” voice assets, and thumb-up gestures is implemented but still needs in-game validation. Bots do not yet learn friendship or hostility from interactions, negotiate invitations, or form teams.
+- **Sandbox social intelligence is moving into reciprocal interaction and familiarity memory.** Bots have completed the first outbound greeting in-game; the follow-up has passed live server diagnostics. Inbound wave/“hi”/thumb-up recognition and per-bot familiarity tracking are implemented but still need in-game validation. Familiarity records who interacted with a bot and how often, but does not imply friendship or trust. Automatic friendship or hostility learning, invitations, and team formation are not implemented.
 - **Homicide is a separate behavior profile, not the default.** Its existing role-aware behavior and knowledge remain specialized to Homicide.
 
 ---
@@ -86,6 +87,7 @@ ZCAI is split into four main layers:
 - **Social relationships** store each bot's own disposition toward each entity. The Sandbox baseline is neutral unless that particular bot has an explicit relationship override.
 - The **Sandbox cognitive core** evaluates a per-bot social need against that bot's own visible-player observations and generates a persistent approach goal. After a successful greeting, the separate **Sandbox conversation layer** waits for cooldowns and performs one random phrase and thumb-up gesture if the original target is still visible and nearby.
 - The **Sandbox social signal perception** layer observes Z-City's wave hook, phrase sound events, and the Z-Manip dispatcher. It accepts a social signal separately for each bot only when the source is visible, nearby, and facing that observer; a matching neutral/friendly relationship and per-speaker cooldown are also required before a reply is scheduled.
+- The **Sandbox familiarity memory** records accepted inbound cues and bot-initiated greetings in that bot's own contact history. Repeated interactions raise a familiarity score, long gaps reduce it, and replies annotate an existing inbound event rather than counting a second encounter. It does not write to the Social Relationships disposition table.
 - The framework builds a standardized **context** from the adapter and the bot's own state.
 - The **decision system** evaluates registered actions and selects one according to eligibility and utility.
 - The Sandbox social action requests a standoff route through **locomotion** and uses the **Z-City communication bridge** to attempt a native wave and greeting. It does not automatically change the target's disposition.
@@ -107,6 +109,7 @@ The addon itself is in the **zcity_ai/** directory at the repository root.
   - **sandbox_cognition.lua** — per-bot Sandbox needs, social goal generation, approach planning, and greeting action.
   - **sandbox_conversation.lua** — delayed one-shot phrase and gesture follow-ups after greetings.
   - **sandbox_social_signals.lua** — per-bot recognition of directed human waves, “hi” voice assets, and Z-Manip thumb-up gestures, with cooldown-protected replies.
+  - **sandbox_familiarity.lua** — per-bot social contact history, event counts, reply annotations, recency decay, and familiarity diagnostics.
   - **evidence.lua** — generic evidence intake and routing.
   - **visual_evidence.lua** — line-of-sight and field-of-view validated visual-observation evidence producer.
   - **audio_perception.lua** — per-bot spatial sound evaluation, memory integration, and audio evidence producer.
@@ -154,6 +157,8 @@ Run these commands from the server console after the addon has loaded:
 - **zcity_ai_sandbox_conversation** — inspect pending and completed post-greeting interactions.
 - **zcity_ai_sandbox_social_signals_test** — test recognized signal categories, phrase filtering, cooldown boundaries, observer dependencies, and per-bot isolation.
 - **zcity_ai_sandbox_social_signals** — inspect inbound signals and bot responses.
+- **zcity_ai_sandbox_familiarity_test** — test familiarity scoring, recency decay, bounded levels, contact recording, reply annotation, and per-bot isolation.
+- **zcity_ai_sandbox_familiarity** — inspect each bot’s remembered contacts and familiarity levels.
 
 Start with a small number of bots while testing. More bots increase the amount of perception, memory, decision, and navigation work performed by the server.
 
@@ -211,6 +216,8 @@ Commands are server-side. Commands that check authorization must be run from the
 | zcity_ai_sandbox_conversation_test | Tests greeting detection, cooldown timing, communication dependencies, and per-bot isolation. |
 | zcity_ai_sandbox_social_signals | Reports inbound waves, greeting voice assets, thumb-up gestures, pending replies, and response statistics. |
 | zcity_ai_sandbox_social_signals_test | Runs 14 checks for wave/phrase/gesture classification, false-positive rejection, response cooldowns, deferred phrase/gesture readiness, observers, and per-bot isolation. |
+| zcity_ai_sandbox_familiarity | Reports remembered contacts, familiarity scores/levels, interaction direction, replies, and retention. |
+| zcity_ai_sandbox_familiarity_test | Tests unknown defaults, repeated-interaction growth, recency decay, score bounds, inbound/outbound recording, response annotation, state isolation, and separation from disposition. |
 | zcity_ai_communication | Reports Z-City phrase/gesture capabilities and bridge statistics, including random phrase playback. |
 
 ### Homicide diagnostics
@@ -347,7 +354,10 @@ The utility-based decision framework is present. Homicide's early social actions
 - [x] Implement one delayed random phrase and thumb-up gesture after a successful greeting.
 - [x] Validate the delayed phrase and thumb-up follow-up through live server diagnostics (10/10 attempted follow-ups completed in the reported test session).
 - [x] Implement per-bot inbound recognition for directed human wave gestures, “hi” voice assets, and Z-Manip thumb-up gestures.
-- [ ] Validate inbound social-signal detection and bot replies in-game with managed fakeclients. Cooldown-aware deferral is now implemented so a valid greeting waits for the required phrase and gesture channels instead of being consumed while either is cooling down.
+- [ ] Validate inbound social-signal detection and bot replies in-game with managed fakeclients. Cooldown-aware deferral is implemented so valid greetings wait for the required phrase and gesture channels.
+- [x] Add per-bot familiarity memory for accepted incoming greetings/gestures and autonomous outbound greetings.
+- [x] Track interaction direction, event type, bounded contact history, reply annotations, and recency-decayed familiarity without changing disposition.
+- [ ] Validate repeated interactions, familiarity growth/decay, and independent memories across multiple bots in-game.
 - [ ] Build generic idle, explore, follow, move-to, investigate, and regroup actions.
 - [ ] Add generic threat assessment and flee/retreat behavior.
 - [ ] Add context-aware action interruption and recovery.
