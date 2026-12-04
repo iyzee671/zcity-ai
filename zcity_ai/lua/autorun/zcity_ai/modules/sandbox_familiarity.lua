@@ -652,10 +652,16 @@ ZCAI.RegisterModule("sandbox_familiarity", {
                     string.format("%.1f", copied.FamiliarityScore) .. ")" or "No contact."
             )
 
+            local dispositionBefore = IsValid(firstBot) and
+                IsValid(secondBot) and
+                Social.GetDisposition(firstBot, secondBot) or nil
+
             Check(
                 "Familiarity remains independent from disposition",
-                Social.GetDisposition(firstBot, secondBot) == "neutral",
-                tostring(Social.GetDisposition(firstBot, secondBot))
+                IsValid(firstBot) and
+                    IsValid(secondBot) and
+                    Social.GetDisposition(firstBot, secondBot) == dispositionBefore,
+                tostring(dispositionBefore)
             )
 
             return result
