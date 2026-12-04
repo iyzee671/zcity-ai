@@ -1,6 +1,6 @@
 --[[
     ZCAI - Sandbox Social Signal Perception
-    Version: 0.1.0
+    Version: 0.1.1
 
     Observes a small, deliberately conservative subset of Z-City's native
     social signals from human players:
@@ -52,7 +52,7 @@ ZCAI.RegisterModule("sandbox_social_signals", {
 
         local API = {}
 
-        API.Version = "0.1.0"
+        API.Version = "0.1.1"
 
         API.Settings = {
             MaximumDistance = 900,
