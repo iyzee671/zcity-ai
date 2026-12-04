@@ -62,6 +62,7 @@ ZCAI.RegisterModule("sandbox_social_signals", {
             ResponseDelay = 0.55,
             ResponseCooldown = 20,
             MergeWindow = 1.5,
+            PendingLifetime = 10,
             MaximumPendingPerBot = 6
         }
 
@@ -77,7 +78,9 @@ ZCAI.RegisterModule("sandbox_social_signals", {
             ResponsesAttempted = 0,
             ResponsesCompleted = 0,
             ResponsesFailed = 0,
-            ResponsesExpired = 0
+            ResponsesExpired = 0,
+            CooldownDeferrals = 0,
+            CooldownTimeouts = 0
         }
 
         framework.SandboxSocialSignals = API
@@ -215,7 +218,9 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                     ResponsesAttempted = 0,
                     ResponsesCompleted = 0,
                     ResponsesFailed = 0,
-                    ResponsesExpired = 0
+                    ResponsesExpired = 0,
+                    CooldownDeferrals = 0,
+                    CooldownTimeouts = 0
                 }
             }
         end
@@ -230,7 +235,28 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                 state.sandboxSocialSignals = API.CreateState()
             end
 
-            return state.sandboxSocialSignals
+            local signals = state.sandboxSocialSignals
+            signals.Statistics = istable(signals.Statistics) and signals.Statistics or {}
+            signals.Statistics.CooldownDeferrals =
+                signals.Statistics.CooldownDeferrals or 0
+            signals.Statistics.CooldownTimeouts =
+                signals.Statistics.CooldownTimeouts or 0
+            return signals
+        end
+
+        -- Calculate when the communication channels required by a signal
+        -- are both ready. A greeting needs phrase and gesture channels;
+        -- a thumb-up acknowledgement needs only the gesture channel.
+        function API.GetCooldownWait(kind, gestureReadyAt, phraseReadyAt, now)
+            now = tonumber(now) or CurTime()
+
+            local readyAt = math.max(now, tonumber(gestureReadyAt) or 0)
+
+            if kind == "greeting" then
+                readyAt = math.max(readyAt, tonumber(phraseReadyAt) or 0)
+            end
+
+            return math.max(0, readyAt - now)
         end
 
         local function QueueForBot(bot, state, speaker, signalKind, channel, detail, now)
@@ -314,6 +340,8 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                 QueuedAt = now,
                 LastSignalAt = now,
                 DueAt = now + API.Settings.ResponseDelay,
+                ExpiresAt = now + API.Settings.PendingLifetime,
+                CooldownDeferrals = 0,
                 SignalCount = 1
             }
 
@@ -577,7 +605,10 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                     continue
                 end
 
-                if now - (pending.QueuedAt or now) > 5 then
+                local expiresAt = tonumber(pending.ExpiresAt) or
+                    ((pending.QueuedAt or now) + API.Settings.PendingLifetime)
+
+                if now > expiresAt then
                     signals.Pending[speakerIndex] = nil
                     signals.Statistics.ResponsesExpired =
                         signals.Statistics.ResponsesExpired + 1
@@ -602,6 +633,39 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                 local disposition = Social.GetDisposition(bot, speaker)
                 if disposition == "enemy" or disposition == "hostile" then
                     signals.Pending[speakerIndex] = nil
+                    continue
+                end
+
+                local cooldownWait = API.GetCooldownWait(
+                    pending.Kind,
+                    bot.handGestureCD,
+                    bot.phrCld,
+                    now
+                )
+
+                if cooldownWait > 0 then
+                    local nextDueAt = now + cooldownWait + 0.1
+
+                    if nextDueAt > expiresAt then
+                        signals.Pending[speakerIndex] = nil
+                        signals.Statistics.ResponsesExpired =
+                            signals.Statistics.ResponsesExpired + 1
+                        signals.Statistics.CooldownTimeouts =
+                            signals.Statistics.CooldownTimeouts + 1
+                        API.Statistics.ResponsesExpired =
+                            API.Statistics.ResponsesExpired + 1
+                        API.Statistics.CooldownTimeouts =
+                            API.Statistics.CooldownTimeouts + 1
+                    else
+                        pending.DueAt = nextDueAt
+                        pending.CooldownDeferrals =
+                            (pending.CooldownDeferrals or 0) + 1
+                        signals.Statistics.CooldownDeferrals =
+                            signals.Statistics.CooldownDeferrals + 1
+                        API.Statistics.CooldownDeferrals =
+                            API.Statistics.CooldownDeferrals + 1
+                    end
+
                     continue
                 end
 
@@ -688,7 +752,9 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                         Target = item.Entity:Nick(),
                         Kind = item.Kind,
                         Channel = item.Channel,
-                        DueAt = item.DueAt
+                        DueAt = item.DueAt,
+                        ExpiresAt = item.ExpiresAt,
+                        CooldownDeferrals = item.CooldownDeferrals or 0
                     }
                 end
             end
@@ -793,6 +859,38 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                 tostring(API.Settings.MaximumDistance) .. " units"
             )
 
+            local greetingWait = API.GetCooldownWait(
+                "greeting",
+                now + 2,
+                now + 3,
+                now
+            )
+
+            Check(
+                "Greeting reply waits for both phrase and gesture cooldowns",
+                greetingWait == 3,
+                tostring(greetingWait)
+            )
+
+            local acknowledgementWait = API.GetCooldownWait(
+                "acknowledgement",
+                now + 2,
+                now + 8,
+                now
+            )
+
+            Check(
+                "Thumb-up reply waits only for gesture cooldown",
+                acknowledgementWait == 2,
+                tostring(acknowledgementWait)
+            )
+
+            Check(
+                "Cooldown deferral window exceeds the initial response delay",
+                API.Settings.PendingLifetime > API.Settings.ResponseDelay + 2,
+                tostring(API.Settings.PendingLifetime)
+            )
+
             local firstState = IsValid(firstBot) and framework.GetBotState(firstBot) or nil
             local secondState = IsValid(secondBot) and framework.GetBotState(secondBot) or nil
             local firstSignals = istable(firstState) and
@@ -893,7 +991,8 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                 for _, pending in ipairs(status.Pending) do
                     Log("Pending: " .. tostring(pending.Kind) ..
                         " via " .. tostring(pending.Channel) ..
-                        " from " .. tostring(pending.Target))
+                        " from " .. tostring(pending.Target) ..
+                        " | deferrals: " .. tostring(pending.CooldownDeferrals or 0))
                 end
 
                 if status.LastSignal then
@@ -921,6 +1020,9 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                     status.Statistics.ResponsesCompleted .. "/" ..
                     status.Statistics.ResponsesFailed .. "/" ..
                     status.Statistics.ResponsesExpired)
+                Log("Cooldown deferrals/timeouts: " ..
+                    tostring(status.Statistics.CooldownDeferrals or 0) .. "/" ..
+                    tostring(status.Statistics.CooldownTimeouts or 0))
             end
 
             Log("Global events - wave/taunt: " .. API.Statistics.TauntEvents ..
@@ -933,6 +1035,9 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                 API.Statistics.ResponsesCompleted .. "/" ..
                 API.Statistics.ResponsesFailed .. "/" ..
                 API.Statistics.ResponsesExpired)
+            Log("Global cooldown deferrals/timeouts: " ..
+                API.Statistics.CooldownDeferrals .. "/" ..
+                API.Statistics.CooldownTimeouts)
             Log("Rejected - invisible: " .. API.Statistics.RejectedNotVisible ..
                 " | direction: " .. API.Statistics.RejectedDirection ..
                 " | cooldown: " .. API.Statistics.RejectedCooldown)
