@@ -1,6 +1,6 @@
 --[[
     ZCAI - Sandbox Cognitive Core
-    Version: 0.1.1
+    Version: 0.1.2
 
     First active Sandbox brain milestone.
 
@@ -56,7 +56,7 @@ ZCAI.RegisterModule("sandbox_cognition", {
 
         local API = {}
 
-        API.Version = "0.1.1"
+        API.Version = "0.1.2"
         API.ActionID = "sandbox_socialize"
 
         API.Settings = {
@@ -642,6 +642,7 @@ ZCAI.RegisterModule("sandbox_cognition", {
                 local result = Communication.Greet(bot)
 
                 brain.LastGreeting = {
+                    Target = target,
                     At = CurTime(),
                     AnyPlayed = result and result.AnyPlayed == true or false,
                     GesturePlayed = result and result.GesturePlayed == true or false,
