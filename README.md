@@ -35,6 +35,8 @@ This table describes the state of the project, not a promise that every feature 
 | Modular bootstrapper | Implemented | Discovers modules, adapters, and behavior modes; resolves module dependencies and initializes them in order. |
 | Generic framework core | Implemented | Shared configuration, standardized bot state, context construction, lifecycle tracking, and context-provider interfaces. |
 | Z-City adapter | Implemented and tested | Connects the generic framework to Z-City round, role, team, relationship, and objective information. |
+| Sandbox behavior profile | Baseline implemented | Activates for stock Garry's Mod Sandbox when no Z-City round mode is selected; treats bots as neutral by default and preserves Sandbox activity outside round-state gating. |
+| Social relationships | Foundation implemented | Stores per-bot neutral, ally/friendly, and enemy/hostile dispositions with optional expiry; explicit opinions are private to each observer. Trust, friendship development, invitations, and teams are planned. |
 | Fake-client management | Implemented and tested | Creates and manages bots, tracks lifecycle events, handles deaths and Z-City ragdoll/fake recovery, and leaves subsequent spawning to the gamemode lifecycle. |
 | Navigation and locomotion | Implemented; foundational system considered stable | A* navmesh routing, waypoint following, hull traces, route smoothing, obstacle detours, stuck detection, repathing, and debug visualization. |
 | Perception | Implemented | Scans nearby entities, classifies them, performs line-of-sight checks, and maintains visible and nearby entity information. |
@@ -56,7 +58,8 @@ This table describes the state of the project, not a promise that every feature 
 - **Evidence-source coverage is incomplete.** Visual observation has passed live in-game checks. Audio capture and per-bot processing have been exercised in-game; range and sound classification still need tuning. Cross-modal association is newly implemented and awaits in-game validation. Damage, death, and interaction producers are not implemented.
 - **Mode registration is not mode completion.** A mode definition being present does not mean bots can fully play that mode.
 - **Knowledge is per bot.** The generic system does not give every bot a shared omniscient view of the server. Homicide-specific knowledge remains separate from generic knowledge.
-- **Homicide is the first behavior target, not a finished game mode implementation.**
+- **Sandbox social intelligence is not complete.** Bots receive neutral defaults and can store per-observer disposition overrides, but they do not yet autonomously befriend, become hostile toward, invite, or form teams with players.
+- **Homicide is a separate behavior profile, not the default.** Its existing role-aware behavior and knowledge remain specialized to Homicide.
 
 ---
 
@@ -71,10 +74,11 @@ ZCAI is split into four main layers:
 
 ### High-level information flow
 
-- The **Z-City adapter** supplies game and actor context, such as the active mode, round state, roles, teams, relationships, and available capabilities.
+- The **Z-City adapter** supplies game and actor context, such as the active mode, round state, roles, teams, relationships, and available capabilities. When stock Sandbox is active and no Z-City round mode is identified, the **Sandbox behavior profile** becomes the default and bots may act independently of round-state gating.
 - **Perception** observes entities and submits visible observations to each bot's **memory**. The separate **visual evidence producer** consumes completed scans, checks line of sight and the bot's view cone, then creates a short-lived claim and submits one evidence event per contact episode. **Audio perception** independently evaluates server sound events for each bot, estimates direction and range, and submits a short-lived audio claim and evidence record. **Cross-modal perception** compares each bot's own recent audio observations with its own visible entities and records conservative spatial-temporal correlations; a per-bot cache suppresses repeated event/entity evaluations, a round-robin cursor keeps candidate processing fair, and spatial rejections can be reconsidered after meaningful movement. It does not infer that a nearby entity caused the sound.
 - **Evidence sources** will submit specific events through the generic evidence API. The evidence layer validates and deduplicates those events before passing them to **knowledge**.
 - **Knowledge** maintains claims and confidence based on supporting and contradicting evidence.
+- **Social relationships** store each bot's own disposition toward each entity. The Sandbox baseline is neutral unless that particular bot has an explicit relationship override.
 - The framework builds a standardized **context** from the adapter and the bot's own state.
 - The **decision system** evaluates registered actions and selects one according to eligibility and utility.
 - Actions request movement through **locomotion** and, once implemented, will use shared **combat** and interaction interfaces.
@@ -106,7 +110,8 @@ The addon itself is in the **zcity_ai/** directory at the repository root.
   - **memory.lua** — generic per-bot memory.
   - **mode_runtime.lua** — behavior-mode lifecycle and context integration.
   - **perception.lua** — entity scanning and visibility.
-- **zcity_ai/lua/autorun/zcity_ai/modes/** — registered behavior-mode definitions.
+  - **social_relationships.lua** — per-bot social dispositions and relationship diagnostics.
+- **zcity_ai/lua/autorun/zcity_ai/modes/** — registered behavior-mode definitions, including the default **sandbox.lua** profile.
 
 ---
 
