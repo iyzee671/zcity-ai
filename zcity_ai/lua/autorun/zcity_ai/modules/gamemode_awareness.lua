@@ -188,6 +188,8 @@ ZCAI.RegisterModule("gamemode_awareness", {
 
         local SOURCE_MODE_ALIASES = {
 
+            sandbox = "sandbox",
+
             hmcd = "homicide",
 
             homicide = "homicide",
@@ -272,15 +274,52 @@ ZCAI.RegisterModule("gamemode_awareness", {
         -- READ ROUND INFORMATION
         --------------------------------------------------
 
+        local function IsSandboxEnvironmentInfo(info)
+            if not istable(info) then
+                return false
+            end
+
+            -- An explicitly reported Sandbox source mode takes precedence
+            -- over the stock-gamemode fallback switch.
+            if info.SourceModeID == "sandbox" then
+                return true
+            end
+
+            if CONFIG.SandboxDefaultEnabled == false then
+                return false
+            end
+
+            if not istable(engine) or
+                not isfunction(engine.ActiveGamemode) then
+                return false
+            end
+
+            local success, activeGamemode = pcall(engine.ActiveGamemode)
+            if not success or not isstring(activeGamemode) or
+                string.lower(activeGamemode) ~= "sandbox" then
+                return false
+            end
+
+            -- Only use Sandbox when no Z-City round mode can be identified.
+            -- An unknown but explicitly selected round must remain unknown.
+            return info.SourceModeID == nil and
+                info.RoundToken == nil and
+                not istable(info.ModeObject)
+        end
+
         local function ReadRoundInfo()
+
+            local roundState = GameMode.GetRoundState()
+            local roundActive = not CONFIG.RespectRoundState or
+                not isnumber(roundState) or roundState == 1
 
             local info = {
 
-                RoundState = GameMode.GetRoundState(),
+                RoundState = roundState,
 
                 RoundPhase = GameMode.GetRoundPhase(),
 
-                RoundActive = GameMode.IsRoundActive(),
+                RoundActive = roundActive,
 
                 RoundToken = nil,
 
@@ -468,6 +507,18 @@ ZCAI.RegisterModule("gamemode_awareness", {
                 info.Variant
             )
 
+            info.IsSandboxEnvironment = IsSandboxEnvironmentInfo(info)
+
+            if info.IsSandboxEnvironment then
+                info.SourceModeID = info.SourceModeID or "sandbox"
+                info.ZCAIModeID = "sandbox"
+                info.DisplayName = info.DisplayName or "Sandbox"
+                info.RoundPhase = "sandbox"
+
+                -- Stock Sandbox remains playable outside Z-City round state.
+                info.RoundActive = true
+            end
+
             return info
         end
 
@@ -478,6 +529,16 @@ ZCAI.RegisterModule("gamemode_awareness", {
         function GameMode.GetCurrentModeInfo()
 
             return ReadRoundInfo()
+        end
+
+        function GameMode.IsSandboxEnvironment()
+            return ReadRoundInfo().IsSandboxEnvironment == true
+        end
+
+        -- ReadRoundInfo calculates this directly from raw round state and
+        -- applies the Sandbox fallback without recursively calling this API.
+        function GameMode.IsRoundActive()
+            return ReadRoundInfo().RoundActive == true
         end
 
         function GameMode.GetCurrentModeID()
@@ -787,7 +848,10 @@ ZCAI.RegisterModule("gamemode_awareness", {
                 return "self"
             end
 
-            if not target:IsPlayer() then
+            local info = ReadRoundInfo()
+
+            if not target:IsPlayer() and
+                info.ZCAIModeID ~= "sandbox" then
                 return "unknown"
             end
 
@@ -801,6 +865,20 @@ ZCAI.RegisterModule("gamemode_awareness", {
                 return customRelationship
             end
 
+            -- Sandbox inhabitants start neutral. Explicit per-bot
+            -- dispositions override this default without sharing opinions.
+            if info.ZCAIModeID == "sandbox" then
+                local social = framework.SocialRelationships
+                if istable(social) and isfunction(social.GetDisposition) then
+                    local disposition = social.GetDisposition(bot, target)
+                    if isstring(disposition) then
+                        return disposition
+                    end
+                end
+
+                return "neutral"
+            end
+
             local targetState =
                 GameMode.GetPlayerState(target)
 
@@ -809,8 +887,6 @@ ZCAI.RegisterModule("gamemode_awareness", {
 
                 return "neutral"
             end
-
-            local info = ReadRoundInfo()
 
             --------------------------------------------------
             -- HOMICIDE
