@@ -315,7 +315,6 @@ ZCAI.RegisterModule("cross_modal_perception", {
 
             local claimID, eventID = BuildIdentifiers(audioEvent, entity)
             local category = evaluation.AudioCategory
-            local value = exact and category or category
             local claimCreated, claim = Knowledge.CreateClaim(
                 bot,
                 claimID,
@@ -580,9 +579,21 @@ ZCAI.RegisterModule("cross_modal_perception", {
                 end
             end
 
-            local dummy = {
-                EntIndex = function() return 424242 end
-            }
+            local testEntity
+            for bot in pairs(framework.Bots) do
+                if IsValid(bot) then
+                    testEntity = bot
+                    break
+                end
+            end
+
+            if not IsValid(testEntity) then
+                Check("Managed entity available for synthetic evaluation", false, "No managed bots")
+                Log(string.format("Checks: %d | passed: %d | failed: %d", checks, passed, failed))
+                Log("=====================================")
+                return
+            end
+
             local audioEvent = {
                 EventID = "cross_modal_test_sound",
                 Category = "weapon",
@@ -597,7 +608,7 @@ ZCAI.RegisterModule("cross_modal_perception", {
             }
 
             local ok, result = API.EvaluatePair(
-                audioEvent, dummy, observation, 101,
+                audioEvent, testEntity, observation, 101,
                 {MaxTimeDifference = 2.5, MaxSpatialDistance = 350}
             )
             Check("Nearby sound and visual observation correlate", ok, ok and "within spatial and temporal limits" or result)
@@ -611,7 +622,7 @@ ZCAI.RegisterModule("cross_modal_perception", {
             local farObservation = table.Copy(observation)
             farObservation.Position = Vector(900, 0, 0)
             local farOK, farReason = API.EvaluatePair(
-                audioEvent, dummy, farObservation, 101,
+                audioEvent, testEntity, farObservation, 101,
                 {MaxTimeDifference = 2.5, MaxSpatialDistance = 350}
             )
             Check("Distant entity is rejected", not farOK and farReason == "outside_spatial_window", farReason)
@@ -619,15 +630,15 @@ ZCAI.RegisterModule("cross_modal_perception", {
             local lateObservation = table.Copy(observation)
             lateObservation.ObservedAt = 105
             local lateOK, lateReason = API.EvaluatePair(
-                audioEvent, dummy, lateObservation, 105,
+                audioEvent, testEntity, lateObservation, 105,
                 {MaxTimeDifference = 2.5, MaxSpatialDistance = 350}
             )
             Check("Unrelated later observation is rejected", not lateOK and lateReason == "outside_time_window", lateReason)
 
             local exactEvent = table.Copy(audioEvent)
-            exactEvent.SourceEntityIndex = 424242
+            exactEvent.SourceEntityIndex = testEntity:EntIndex()
             local exactOK, exactResult = API.EvaluatePair(
-                exactEvent, dummy, farObservation, 101,
+                exactEvent, testEntity, farObservation, 101,
                 {MaxTimeDifference = 2.5, MaxSpatialDistance = 350}
             )
             Check("Exact source correspondence can bypass spatial proximity", exactOK and exactResult.ExactSourceMatch,
@@ -636,14 +647,14 @@ ZCAI.RegisterModule("cross_modal_perception", {
             local noPosition = table.Copy(observation)
             noPosition.Position = nil
             local noPositionOK, noPositionReason = API.EvaluatePair(
-                audioEvent, dummy, noPosition, 101
+                audioEvent, testEntity, noPosition, 101
             )
             Check("Missing position is rejected", not noPositionOK and noPositionReason == "missing_position", noPositionReason)
 
             local noTime = table.Copy(observation)
             noTime.ObservedAt = nil
             local noTimeOK, noTimeReason = API.EvaluatePair(
-                audioEvent, dummy, noTime, 101
+                audioEvent, testEntity, noTime, 101
             )
             Check("Missing timestamp is rejected", not noTimeOK and noTimeReason == "missing_timestamp", noTimeReason)
 
@@ -656,9 +667,6 @@ ZCAI.RegisterModule("cross_modal_perception", {
                     managed = managed + 1
                     Check("Per-bot cross-modal state exists", API.GetState(bot) ~= nil, bot:Nick())
                 end
-            end
-            if managed == 0 then
-                Check("Managed bot available for state validation", false, "No managed bots")
             end
 
             Log(string.format("Checks: %d | passed: %d | failed: %d", checks, passed, failed))
