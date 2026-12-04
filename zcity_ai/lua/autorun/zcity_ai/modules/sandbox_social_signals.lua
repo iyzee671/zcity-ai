@@ -1,6 +1,6 @@
 --[[
     ZCAI - Sandbox Social Signal Perception
-    Version: 0.1.2
+    Version: 0.1.3
 
     Observes a small, deliberately conservative subset of Z-City's native
     social signals from human players:
@@ -57,7 +57,7 @@ ZCAI.RegisterModule("sandbox_social_signals", {
 
         local API = {}
 
-        API.Version = "0.1.2"
+        API.Version = "0.1.3"
 
         API.Settings = {
             MaximumDistance = 900,
@@ -85,7 +85,8 @@ ZCAI.RegisterModule("sandbox_social_signals", {
             ResponsesFailed = 0,
             ResponsesExpired = 0,
             CooldownDeferrals = 0,
-            CooldownTimeouts = 0
+            CooldownTimeouts = 0,
+            CooldownSuppressedSignals = 0
         }
 
         framework.SandboxSocialSignals = API
@@ -214,6 +215,7 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                 Pending = {},
                 LastResponded = {},
                 LastSignalAt = {},
+                LastObservedSignals = {},
                 LastSignal = nil,
                 LastResponse = nil,
                 Statistics = {
@@ -225,7 +227,8 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                     ResponsesFailed = 0,
                     ResponsesExpired = 0,
                     CooldownDeferrals = 0,
-                    CooldownTimeouts = 0
+                    CooldownTimeouts = 0,
+                    CooldownSuppressedSignals = 0
                 }
             }
         end
@@ -242,10 +245,14 @@ ZCAI.RegisterModule("sandbox_social_signals", {
 
             local signals = state.sandboxSocialSignals
             signals.Statistics = istable(signals.Statistics) and signals.Statistics or {}
+            signals.LastObservedSignals = istable(signals.LastObservedSignals) and
+                signals.LastObservedSignals or {}
             signals.Statistics.CooldownDeferrals =
                 signals.Statistics.CooldownDeferrals or 0
             signals.Statistics.CooldownTimeouts =
                 signals.Statistics.CooldownTimeouts or 0
+            signals.Statistics.CooldownSuppressedSignals =
+                signals.Statistics.CooldownSuppressedSignals or 0
             return signals
         end
 
@@ -302,16 +309,9 @@ ZCAI.RegisterModule("sandbox_social_signals", {
             end
 
             local speakerIndex = speaker:EntIndex()
-            local previousResponse = signals.LastResponded[speakerIndex]
 
-            if istable(previousResponse) and
-                previousResponse.Entity == speaker and
-                not API.ShouldAcceptSignal(now, previousResponse.At) then
-                API.Statistics.RejectedCooldown =
-                    API.Statistics.RejectedCooldown + 1
-                return false, "response_cooldown"
-            end
-
+            -- Merge a multi-channel greeting (for example, wave plus "hi")
+            -- into one encounter when the bot already has a pending reply.
             local existing = signals.Pending[speakerIndex]
             if istable(existing) and existing.Entity == speaker then
                 if now - (existing.LastSignalAt or existing.QueuedAt) <=
@@ -326,28 +326,40 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                         existing.Channel = channel
                     end
 
+                    signals.LastObservedSignals[speakerIndex] = {
+                        Entity = speaker,
+                        Kind = signalKind,
+                        Channel = channel,
+                        At = now
+                    }
+
                     signals.Statistics.SignalsMerged =
                         signals.Statistics.SignalsMerged + 1
                     return true, "merged"
                 end
             end
 
-            if table.Count(signals.Pending) >= API.Settings.MaximumPendingPerBot then
-                return false, "pending_capacity"
+            -- When the response cooldown is active there may be no pending
+            -- reply to merge against. Deduplicate same-category events here
+            -- so a single wave and its voice line do not count twice.
+            local previousObserved = signals.LastObservedSignals[speakerIndex]
+            if istable(previousObserved) and
+                previousObserved.Entity == speaker and
+                previousObserved.Kind == signalKind and
+                now - (previousObserved.At or 0) <= API.Settings.MergeWindow then
+
+                previousObserved.At = now
+                previousObserved.Channel = channel
+                signals.Statistics.SignalsMerged =
+                    signals.Statistics.SignalsMerged + 1
+                return true, "merged_observation"
             end
 
-            signals.Pending[speakerIndex] = {
+            signals.LastObservedSignals[speakerIndex] = {
                 Entity = speaker,
-                EntityIndex = speakerIndex,
                 Kind = signalKind,
                 Channel = channel,
-                Detail = detail,
-                QueuedAt = now,
-                LastSignalAt = now,
-                DueAt = now + API.Settings.ResponseDelay,
-                ExpiresAt = now + API.Settings.PendingLifetime,
-                CooldownDeferrals = 0,
-                SignalCount = 1
+                At = now
             }
 
             signals.LastSignalAt[speakerIndex] = now
@@ -370,9 +382,10 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                     API.Statistics.AcknowledgementSignals + 1
             end
 
-            -- This observer now has a verified, directed social cue.
-            -- Save it to this bot's private contact history once; merged
-            -- repeat events do not inflate familiarity.
+            -- Record the cue once it has passed this bot's observation,
+            -- direction, distance, and disposition checks. A response
+            -- cooldown may prevent a reply, but it does not erase the fact
+            -- that the bot noticed the interaction.
             Familiarity.RecordInteraction(
                 bot,
                 state,
@@ -386,6 +399,39 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                 },
                 now
             )
+
+            local previousResponse = signals.LastResponded[speakerIndex]
+            if istable(previousResponse) and
+                previousResponse.Entity == speaker and
+                not API.ShouldAcceptSignal(now, previousResponse.At) then
+
+                API.Statistics.RejectedCooldown =
+                    API.Statistics.RejectedCooldown + 1
+                API.Statistics.CooldownSuppressedSignals =
+                    API.Statistics.CooldownSuppressedSignals + 1
+                signals.Statistics.CooldownSuppressedSignals =
+                    signals.Statistics.CooldownSuppressedSignals + 1
+
+                return true, "observed_response_cooldown"
+            end
+
+            if table.Count(signals.Pending) >= API.Settings.MaximumPendingPerBot then
+                return true, "observed_pending_capacity"
+            end
+
+            signals.Pending[speakerIndex] = {
+                Entity = speaker,
+                EntityIndex = speakerIndex,
+                Kind = signalKind,
+                Channel = channel,
+                Detail = detail,
+                QueuedAt = now,
+                LastSignalAt = now,
+                DueAt = now + API.Settings.ResponseDelay,
+                ExpiresAt = now + API.Settings.PendingLifetime,
+                CooldownDeferrals = 0,
+                SignalCount = 1
+            }
 
             return true, "queued"
         end
@@ -1054,9 +1100,10 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                     status.Statistics.ResponsesCompleted .. "/" ..
                     status.Statistics.ResponsesFailed .. "/" ..
                     status.Statistics.ResponsesExpired)
-                Log("Cooldown deferrals/timeouts: " ..
+                Log("Cooldown deferrals/timeouts/suppressed signals: " ..
                     tostring(status.Statistics.CooldownDeferrals or 0) .. "/" ..
-                    tostring(status.Statistics.CooldownTimeouts or 0))
+                    tostring(status.Statistics.CooldownTimeouts or 0) .. "/" ..
+                    tostring(status.Statistics.CooldownSuppressedSignals or 0))
             end
 
             Log("Global events - wave/taunt: " .. API.Statistics.TauntEvents ..
@@ -1069,9 +1116,10 @@ ZCAI.RegisterModule("sandbox_social_signals", {
                 API.Statistics.ResponsesCompleted .. "/" ..
                 API.Statistics.ResponsesFailed .. "/" ..
                 API.Statistics.ResponsesExpired)
-            Log("Global cooldown deferrals/timeouts: " ..
+            Log("Global cooldown deferrals/timeouts/suppressed signals: " ..
                 API.Statistics.CooldownDeferrals .. "/" ..
-                API.Statistics.CooldownTimeouts)
+                API.Statistics.CooldownTimeouts .. "/" ..
+                API.Statistics.CooldownSuppressedSignals)
             Log("Rejected - invisible: " .. API.Statistics.RejectedNotVisible ..
                 " | direction: " .. API.Statistics.RejectedDirection ..
                 " | cooldown: " .. API.Statistics.RejectedCooldown)
