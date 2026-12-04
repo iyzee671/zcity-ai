@@ -170,7 +170,7 @@ Commands are server-side. Commands that check authorization must be run from the
 | zcity_ai_evidence | Reports evidence intake state and statistics. |
 | zcity_ai_evidence_records | Lists stored evidence records. |
 | zcity_ai_evidence_sources | Lists registered evidence sources and defaults. |
-| zcity_ai_evidence_test | Runs the evidence-layer preflight test. |
+| zcity_ai_evidence_test | Runs the evidence API checks and cleanup-ordering regression test. |
 | zcity_ai_visual_evidence | Reports visual contact tracking and visual evidence statistics. |
 | zcity_ai_visual_evidence_test | Runs an end-to-end claim, submission, deduplication, withdrawal, and cleanup test. |
 
