@@ -529,6 +529,31 @@ ZCAI.RegisterModule("sandbox_cognition", {
             }
         end
 
+        local function RecordGreetingResult(brain, successful, globalStatistics)
+            if not istable(brain) or not istable(brain.Statistics) then
+                return false
+            end
+
+            globalStatistics = istable(globalStatistics) and
+                globalStatistics or API.Statistics
+
+            if successful then
+                brain.Statistics.GreetingsCompleted =
+                    (brain.Statistics.GreetingsCompleted or 0) + 1
+
+                globalStatistics.GreetingsCompleted =
+                    (globalStatistics.GreetingsCompleted or 0) + 1
+            else
+                brain.Statistics.GreetingsFailed =
+                    (brain.Statistics.GreetingsFailed or 0) + 1
+
+                globalStatistics.GreetingsFailed =
+                    (globalStatistics.GreetingsFailed or 0) + 1
+            end
+
+            return true
+        end
+
         local function FinishGoal(bot, state, brain, result, successful)
             ClearOwnedRoute(
                 bot,
@@ -548,10 +573,9 @@ ZCAI.RegisterModule("sandbox_cognition", {
             if successful then
                 brain.Needs.Social = math.max(0.2, brain.Needs.Social - 0.45)
                 brain.Statistics.GoalsCompleted = brain.Statistics.GoalsCompleted + 1
-                API.Statistics.GreetingsCompleted = API.Statistics.GreetingsCompleted + 1
+                RecordGreetingResult(brain, true)
             else
-                brain.Statistics.GreetingsFailed = brain.Statistics.GreetingsFailed + 1
-                API.Statistics.GreetingsFailed = API.Statistics.GreetingsFailed + 1
+                RecordGreetingResult(brain, false)
             end
         end
 
@@ -616,6 +640,15 @@ ZCAI.RegisterModule("sandbox_cognition", {
                 API.Statistics.GreetingsAttempted = API.Statistics.GreetingsAttempted + 1
 
                 local result = Communication.Greet(bot)
+
+                brain.LastGreeting = {
+                    At = CurTime(),
+                    AnyPlayed = result and result.AnyPlayed == true or false,
+                    GesturePlayed = result and result.GesturePlayed == true or false,
+                    PhrasePlayed = result and result.PhrasePlayed == true or false,
+                    GestureResult = result and tostring(result.GestureResult) or "unavailable",
+                    PhraseResult = result and tostring(result.PhraseResult) or "unavailable"
+                }
 
                 if result and result.AnyPlayed then
                     brain.RecentInteractions[target:EntIndex()] = {
@@ -822,6 +855,10 @@ ZCAI.RegisterModule("sandbox_cognition", {
                 RouteOwned = brain.RouteOwned,
                 RouteResult = brain.LastRouteResult,
                 RecentInteractions = table.Count(brain.RecentInteractions),
+                LastGreeting = istable(brain.LastGreeting) and
+                    table.Copy(brain.LastGreeting) or nil,
+                LastResult = brain.LastResult,
+                LastResultAt = brain.LastResultAt,
                 Statistics = table.Copy(brain.Statistics)
             }
         end
@@ -860,6 +897,46 @@ ZCAI.RegisterModule("sandbox_cognition", {
                 "Decision action is registered",
                 API.ActionRegistered and Decision.GetAction(API.ActionID) ~= nil,
                 API.ActionID
+            )
+
+            local syntheticGreetingBrain = {
+                Statistics = {
+                    GreetingsCompleted = 0,
+                    GreetingsFailed = 0
+                }
+            }
+
+            local syntheticGreetingGlobal = {
+                GreetingsCompleted = 0,
+                GreetingsFailed = 0
+            }
+
+            RecordGreetingResult(
+                syntheticGreetingBrain,
+                true,
+                syntheticGreetingGlobal
+            )
+
+            Check(
+                "Successful greeting updates per-bot and global completion counters",
+                syntheticGreetingBrain.Statistics.GreetingsCompleted == 1 and
+                    syntheticGreetingGlobal.GreetingsCompleted == 1,
+                syntheticGreetingBrain.Statistics.GreetingsCompleted .. "/" ..
+                    syntheticGreetingGlobal.GreetingsCompleted
+            )
+
+            RecordGreetingResult(
+                syntheticGreetingBrain,
+                false,
+                syntheticGreetingGlobal
+            )
+
+            Check(
+                "Failed greeting updates per-bot and global failure counters",
+                syntheticGreetingBrain.Statistics.GreetingsFailed == 1 and
+                    syntheticGreetingGlobal.GreetingsFailed == 1,
+                syntheticGreetingBrain.Statistics.GreetingsFailed .. "/" ..
+                    syntheticGreetingGlobal.GreetingsFailed
             )
 
             Check(
@@ -985,6 +1062,15 @@ ZCAI.RegisterModule("sandbox_cognition", {
                 Log("Route owned: " .. tostring(status.RouteOwned))
                 Log("Route result: " .. tostring(status.RouteResult or "none"))
                 Log("Recent interactions: " .. tostring(status.RecentInteractions))
+                Log("Last greeting: " .. tostring(status.LastResult or "none"))
+                if status.LastGreeting then
+                    Log("Last greeting channels: gesture=" ..
+                        tostring(status.LastGreeting.GesturePlayed) ..
+                        " (" .. tostring(status.LastGreeting.GestureResult) .. ")" ..
+                        " | phrase=" ..
+                        tostring(status.LastGreeting.PhrasePlayed) ..
+                        " (" .. tostring(status.LastGreeting.PhraseResult) .. ")")
+                end
                 Log("Goals started/completed/cancelled: " ..
                     status.Statistics.GoalsStarted .. "/" ..
                     status.Statistics.GoalsCompleted .. "/" ..
