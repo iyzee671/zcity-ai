@@ -119,9 +119,17 @@ ZCAI.RegisterModule("sandbox_familiarity", {
             familiarity.Statistics = istable(familiarity.Statistics) and
                 familiarity.Statistics or {}
 
-            for key, value in pairs(API.Statistics) do
+            local statisticKeys = {
+                "InteractionsRecorded",
+                "ResponsesRecorded",
+                "ContactsCreated",
+                "ContactsPruned",
+                "InvalidEvents"
+            }
+
+            for _, key in ipairs(statisticKeys) do
                 familiarity.Statistics[key] =
-                    tonumber(familiarity.Statistics[key]) or value
+                    tonumber(familiarity.Statistics[key]) or 0
             end
 
             return familiarity
