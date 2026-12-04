@@ -846,6 +846,22 @@ ZCAI.RegisterModule("sandbox_social_signals", {
             API.UpdateBot(bot, state, CurTime())
         end
 
+        self.OnBotSpawn = function(module, bot, state)
+            local signals = API.EnsureState(bot, state)
+            if signals then
+                -- A pending reply from before death must never fire after
+                -- the bot returns to the world.
+                signals.Pending = {}
+            end
+        end
+
+        self.OnBotDeath = function(module, bot, state)
+            local signals = API.EnsureState(bot, state)
+            if signals then
+                signals.Pending = {}
+            end
+        end
+
         self.OnBotRemoved = function(module, bot, state)
             if istable(state) then
                 state.sandboxSocialSignals = nil
